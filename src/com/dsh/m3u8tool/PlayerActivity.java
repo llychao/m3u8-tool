@@ -31,6 +31,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -122,6 +123,7 @@ public class PlayerActivity extends Activity {
     private String progressKey;
     private String progressKeyAlt;
     private long lastProgressSave = 0;
+    private int lastKnownPosition = 0;
     private int pendingRestorePos = -1;
     private long restoreStartedAt = 0;
     private boolean prepared = false;
@@ -132,6 +134,7 @@ public class PlayerActivity extends Activity {
     private boolean dragging = false;
     private boolean longPressActive = false;
     private boolean wasPlayingOnPause = false;
+    private boolean pendingPauseAfterPrepare = false;
     private boolean locked = false;
     private int speedIndex = 1;
     private float currentSpeed = 1.0f;
@@ -209,8 +212,14 @@ public class PlayerActivity extends Activity {
                     }
                     int pos = video.getCurrentPosition();
                     if (pos < 0) pos = 0;
-                    if (seekBar.getMax() > 0) seekBar.setProgress(Math.min(pos, seekBar.getMax()));
-                    curTimeView.setText(fmt(pos));
+                    // 切后台返回时 VideoView 可能已重建、暂时未就绪并返回 0；
+                    // 此时不能用 0 覆盖已有有效进度，否则 onPrepared 会从头开始
+                    boolean staleZero = pos == 0 && lastKnownPosition > 0 && !completed && pendingRestorePos < 0;
+                    if (pendingRestorePos < 0 && !completed && !staleZero) lastKnownPosition = pos;
+                    if (!staleZero) {
+                        if (seekBar.getMax() > 0) seekBar.setProgress(Math.min(pos, seekBar.getMax()));
+                        curTimeView.setText(fmt(pos));
+                    }
                     long now = SystemClock.uptimeMillis();
                     if (pendingRestorePos >= 0) {
                         boolean reached = pos >= pendingRestorePos - PlayProgress.RESTORE_TOLERANCE_MS;
@@ -220,7 +229,7 @@ public class PlayerActivity extends Activity {
                     }
                     if (pendingRestorePos < 0 && !completed && now - lastProgressSave > 2000) {
                         lastProgressSave = now;
-                        saveProgress(pos);
+                        if (!staleZero) saveProgress(pos);
                     }
                 }
                 handler.postDelayed(this, 500);
@@ -388,27 +397,32 @@ public class PlayerActivity extends Activity {
                 buffering.setVisibility(View.GONE);
                 // 恢复上次观看到的位置：优先按视频指纹 key，旧记录回退到 URL key，绝不取两者最大值
                 int savedPos = 0;
-                try {
-                    android.content.SharedPreferences sp =
-                            getSharedPreferences("play_progress", MODE_PRIVATE);
-                    boolean hasPrimary = progressKey != null && sp.contains(progressKey);
-                    int primary = hasPrimary ? sp.getInt(progressKey, 0) : 0;
-                    boolean hasAlt = progressKeyAlt != null && sp.contains(progressKeyAlt);
-                    int alt = hasAlt ? sp.getInt(progressKeyAlt, 0) : 0;
-                    savedPos = PlayProgress.chooseSaved(hasPrimary, primary, hasAlt, alt);
-                } catch (Exception ignore) {}
+                if (pendingRestorePos < 0) {
+                    try {
+                        android.content.SharedPreferences sp =
+                                getSharedPreferences("play_progress", MODE_PRIVATE);
+                        boolean hasPrimary = progressKey != null && sp.contains(progressKey);
+                        int primary = hasPrimary ? sp.getInt(progressKey, 0) : 0;
+                        boolean hasAlt = progressKeyAlt != null && sp.contains(progressKeyAlt);
+                        int alt = hasAlt ? sp.getInt(progressKeyAlt, 0) : 0;
+                        savedPos = PlayProgress.chooseSaved(hasPrimary, primary, hasAlt, alt);
+                    } catch (Exception ignore) {}
+                }
                 mp0.setOnSeekCompleteListener(new MediaPlayer.OnSeekCompleteListener() {
                     @Override
                     public void onSeekComplete(MediaPlayer seekMp) {
                         if (pendingRestorePos >= 0) {
                             int restorePos = pendingRestorePos;
                             pendingRestorePos = -1;
+                            lastKnownPosition = restorePos;
                             lastProgressSave = SystemClock.uptimeMillis();
                             saveProgress(restorePos);
                         }
                     }
                 });
-                int target = PlayProgress.restoreTarget(savedPos, rawDur);
+                int target = pendingRestorePos >= 0
+                        ? PlayProgress.restoreTarget(pendingRestorePos, rawDur)
+                        : PlayProgress.restoreTarget(savedPos, rawDur);
                 if (target > 0) {
                     pendingRestorePos = target;
                     restoreStartedAt = SystemClock.uptimeMillis();
@@ -421,6 +435,10 @@ public class PlayerActivity extends Activity {
                 lastProgressSave = SystemClock.uptimeMillis();
                 video.start();
                 applySpeed(currentSpeed, false);
+                if (pendingPauseAfterPrepare) {
+                    pendingPauseAfterPrepare = false;
+                    video.pause();
+                }
                 updatePlayButton();
                 showControls();
                 if (localMode) {
@@ -445,6 +463,7 @@ public class PlayerActivity extends Activity {
                     return;
                 }
                 pendingRestorePos = -1;
+                lastKnownPosition = 0;
                 completed = true;
                 updatePlayButton();
                 saveProgress(0, true);
@@ -541,7 +560,7 @@ public class PlayerActivity extends Activity {
                 PlaybackProxy pp = new PlaybackProxy(PlayerActivity.this, url, pageUrl, hcopy, cacheDir, cacheName);
                 try {
                     pp.prepare();
-                    if (isFinishing() || isDestroyed()) {
+                    if (isFinishing() || isDestroyed() || localMode) {
                         pp.stop();
                         return;
                     }
@@ -551,7 +570,7 @@ public class PlayerActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            if (destroyed || isFinishing() || isDestroyed()) return;
+                            if (destroyed || isFinishing() || isDestroyed() || localMode) return;
                             // 内容指纹主键必须在 onPrepared 读进度和任何保存之前生效
                             if (contentKey != null) progressKey = contentKey;
                             video.setVideoURI(Uri.parse(localPlayUrl));
@@ -624,13 +643,55 @@ public class PlayerActivity extends Activity {
 
     private void setupLocalDirectKeys() {
         String u = localUri == null ? "" : localUri.toString();
-        progressKey = PlayProgress.contentKey("local:" + u);
-        progressKeyAlt = PlayProgress.urlKey(u);
+        String oldKey = PlayProgress.contentKey("local:" + u);
+        String stable = localStableId(localUri);
+        if (stable != null) {
+            // 主键用 文件名+大小：同一文件即使下次拿到不同 SAF/MediaStore URI 也能恢复进度
+            progressKey = PlayProgress.contentKey(stable);
+            progressKeyAlt = oldKey;
+        } else {
+            progressKey = oldKey;
+            progressKeyAlt = PlayProgress.urlKey(u);
+        }
+    }
+
+    /** 本地直连视频的稳定标识；尽量不用会随系统选择器变化的 URI。 */
+    private String localStableId(Uri uri) {
+        if (uri == null) return null;
+        String name = null;
+        long size = -1;
+        try {
+            if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+                java.io.File f = new java.io.File(uri.getPath());
+                name = f.getName();
+                size = f.length();
+            }
+        } catch (Exception ignore) {}
+        if (name == null || name.isEmpty()) {
+            android.database.Cursor c = null;
+            try {
+                c = getContentResolver().query(uri,
+                        new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE},
+                        null, null, null);
+                if (c != null && c.moveToFirst()) {
+                    int ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    int si = c.getColumnIndex(OpenableColumns.SIZE);
+                    if (ni >= 0 && !c.isNull(ni)) name = c.getString(ni);
+                    if (si >= 0 && !c.isNull(si)) size = c.getLong(si);
+                }
+            } catch (Exception ignore) {
+            } finally {
+                try { if (c != null) c.close(); } catch (Exception ignore) {}
+            }
+        }
+        if (name == null || name.isEmpty()) return null;
+        return "local-stable:" + name + ":" + size;
     }
 
     private void startNextLocalQueue() {
         if (localQueue == null || localQueueIndex < 0 || localQueueIndex >= localQueue.size()) return;
         pendingRestorePos = -1;
+        lastKnownPosition = 0;
         completed = false;
         prepared = false;
         localFallbackTried = false;
@@ -833,6 +894,7 @@ public class PlayerActivity extends Activity {
                 dragging = false;
                 handler.removeCallbacks(previewRunnable);
                 previewBox.setVisibility(View.GONE);
+                lastKnownPosition = Math.max(0, sb.getProgress());
                 if (prepared) {
                     video.seekTo(sb.getProgress());
                     if (video.isPlaying()) applySpeed(currentSpeed, false);
@@ -1411,9 +1473,78 @@ public class PlayerActivity extends Activity {
         boolean wasActive = sawActiveDownload;
         sawActiveDownload = false;
         if (!wasActive) return;
-        if (s.finished) toast("后台下载完成");
-        else if (s.cancelled) toast("已取消下载");
+        if (s.finished) {
+            if (!maybeSwitchToDownloadedFile(s)) toast("后台下载完成");
+        } else if (s.cancelled) toast("已取消下载");
         else toast("下载失败：" + (s.error == null ? "未知错误" : s.error));
+    }
+
+    private static String normalizeRelDir(String directory) {
+        String d = directory == null ? "" : directory.trim().replace('\\', '/');
+        while (d.startsWith("/")) d = d.substring(1);
+        while (d.endsWith("/")) d = d.substring(0, d.length() - 1);
+        int idx = d.indexOf("Download/");
+        if (idx >= 0) d = d.substring(idx);
+        if (d.isEmpty() || d.equalsIgnoreCase("Download")) d = "Download/DSH-Go";
+        if (!d.startsWith("Download/")) d = "Download/" + d;
+        return d;
+    }
+
+    /** 下载完成后若正是当前播放视频，直接切到合并文件，避免分片目录被清后重新走网络缓存。 */
+    private boolean maybeSwitchToDownloadedFile(DownloadCenter.Snapshot s) {
+        if (localMode || s == null || s.savedUri == null || s.savedPath == null) return false;
+        String rel = normalizeRelDir(downloadDir);
+        String base = M3u8Parser.safeFileName(downloadName);
+        String lowBase = base.toLowerCase(Locale.US);
+        if (lowBase.endsWith(".ts")) base = base.substring(0, base.length() - 3);
+        else if (lowBase.endsWith(".mp4")) base = base.substring(0, base.length() - 4);
+        if (base.isEmpty()) return false;
+        String path = s.savedPath.replace('\\', '/');
+        if (!path.startsWith(rel + "/")) return false;
+        String fname = path.substring(rel.length() + 1).toLowerCase(Locale.US);
+        String low = base.toLowerCase(Locale.US);
+        boolean sameName = fname.equals(low + ".ts") || fname.equals(low + ".mp4")
+                || fname.startsWith(low + "_") && (fname.endsWith(".ts") || fname.endsWith(".mp4"));
+        if (!sameName) return false;
+        Uri target;
+        try {
+            target = Uri.parse(s.savedUri);
+        } catch (Exception e) {
+            return false;
+        }
+        int pos = 0;
+        boolean wasPlaying = true;
+        try {
+            if (prepared) {
+                pos = video.getCurrentPosition();
+                wasPlaying = video.isPlaying();
+            }
+        } catch (Exception ignore) {}
+        try {
+            if (proxy != null) proxy.stop();
+        } catch (Exception ignore) {}
+        proxy = null;
+        handler.removeCallbacks(cacheScanRunnable);
+        localUri = target;
+        localMode = true;
+        localPlaylist = false;
+        localTreeUri = null;
+        mergedExport = false;
+        if (downloadBtn != null) downloadBtn.setVisibility(View.GONE);
+        if (exportBtn != null) exportBtn.setVisibility(View.GONE);
+        pendingRestorePos = pos > 0 ? pos : -1;
+        lastKnownPosition = pos > 0 ? pos : 0;
+        pendingPauseAfterPrepare = !wasPlaying;
+        prepared = false;
+        completed = false;
+        durationMs = 0;
+        try {
+            video.stopPlayback();
+        } catch (Exception ignore) {}
+        buffering.setVisibility(View.VISIBLE);
+        video.setVideoURI(localUri);
+        toast("下载完成，已切换到下载文件播放");
+        return true;
     }
 
     private String fixedExportExt() {
@@ -1684,10 +1815,22 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onPause() {
         WebM3u8Refresh.clearForegroundActivity(this);
-        super.onPause();
-        if (prepared) saveProgress(progressToSave(), true);
+        // 必须先于 super.onPause() 读取位置，避免部分系统在父类回调里提前释放播放器导致读到 0
+        if (prepared) {
+            int currentPos = video.getCurrentPosition();
+            int pausePos = currentPos;
+            if (pausePos < 0) pausePos = lastKnownPosition;
+            if (pausePos == 0 && lastKnownPosition > 0 && !completed && pendingRestorePos < 0) {
+                pausePos = lastKnownPosition;
+            }
+            if (pendingRestorePos >= 0) pausePos = pendingRestorePos;
+            if (completed) pausePos = 0;
+            lastKnownPosition = pausePos;
+            saveProgress(pausePos, true);
+        }
         wasPlayingOnPause = video.isPlaying();
         if (wasPlayingOnPause) video.pause();
+        super.onPause();
         handler.removeCallbacks(progressRunnable);
         handler.removeCallbacks(hideRunnable);
         handler.removeCallbacks(hideLeftRunnable);
@@ -1716,7 +1859,7 @@ public class PlayerActivity extends Activity {
     protected void onDestroy() {
         destroyed = true;
         WebM3u8Refresh.clearForegroundActivity(this);
-        if (prepared) saveProgress(progressToSave(), true);
+        // 位置已在 onPause 同步提交；此处播放器可能已释放，getCurrentPosition 为 0，不能再写一次覆盖进度
         try {
             if (proxy != null) proxy.stop();
         } catch (Exception ignore) {}

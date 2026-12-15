@@ -23,6 +23,7 @@ public final class DownloadCenter {
         public final int done;
         public final int total;
         public final String savedPath;
+        public String savedUri;
         public final long savedSize;
         public final String error;
 
@@ -107,14 +108,16 @@ public final class DownloadCenter {
             }
 
             @Override
-            public void onDone(final String path, final long size) {
+            public void onDone(final String path, final long size, final String savedUri) {
                 main.post(new Runnable() {
                     @Override
                     public void run() {
                         synchronized (lock) {
                             if (id != taskId) return;
                             seq++;
-                            state = new Snapshot(seq, false, true, false, "", 0, 0, path, size, null);
+                            Snapshot done = new Snapshot(seq, false, true, false, "", 0, 0, path, size, null);
+                            done.savedUri = savedUri;
+                            state = done;
                         }
                         notifyListeners();
                     }

@@ -50,7 +50,7 @@ public final class HlsDownloader {
     public interface Callback {
         void onStage(String text);
         void onProgress(int done, int total);
-        void onDone(String savedPath, long size);
+        void onDone(String savedPath, long size, String savedUri);
         void onError(String message);
     }
 
@@ -578,7 +578,8 @@ public final class HlsDownloader {
             cb.onStage("正在清理分片目录…");
             fs.cleanup();
             success = true;
-            cb.onDone(savedPath, size);
+            String savedUri = mediaUri != null ? mediaUri.toString() : (outFile != null ? Uri.fromFile(outFile).toString() : null);
+            cb.onDone(savedPath, size, savedUri);
         } catch (Exception e) {
             if (mediaUri != null) {
                 try {
