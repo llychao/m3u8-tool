@@ -1,7 +1,7 @@
 # M3U8小工具（Android）
 
 输入一个视频播放页 URL，解析出其中的 m3u8 地址，并支持复制、在线播放、一键下载。
-参考了 [llychao/m3u8-downloader](https://github.com/llychao/m3u8-downloader) 的下载思路（并发下载 TS、AES-128 解密、合并）。
+让dsh参考了 [llychao/m3u8-downloader](https://github.com/llychao/m3u8-downloader) 的下载思路（并发下载 TS、AES-128 解密、合并）。
 
 ## 功能
 
