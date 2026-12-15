@@ -111,6 +111,19 @@ public final class HlsDownloader {
     }
 
     /** 分片存储：API29+ 用 MediaStore 写入下载目录，低版本直接写文件。 */
+    /** 删除某个任务的分片/元数据缓存，保留已合并完成的成片文件。 */
+    static void deletePartialCache(Context ctx, String suggestedName, String filename, String directory) {
+        if (ctx == null) return;
+        String baseName = M3u8Parser.safeFileName(filename);
+        if (baseName.isEmpty()) baseName = M3u8Parser.safeFileName(suggestedName);
+        if (baseName.isEmpty()) return;
+        String low = baseName.toLowerCase(Locale.US);
+        if (low.endsWith(".ts")) baseName = baseName.substring(0, baseName.length() - 3);
+        else if (low.endsWith(".mp4")) baseName = baseName.substring(0, baseName.length() - 4);
+        String relDir = normalizeDir(directory);
+        new SegStore(ctx, relDir, baseName).clearAll();
+    }
+
     private static final class SegStore {
         final Context ctx;
         final boolean media;
@@ -689,8 +702,9 @@ public final class HlsDownloader {
         for (int attempt = 0; attempt < 12; attempt++) {
             if (cancel != null && cancel.get()) throw new IOException("已取消");
             try {
-                return HttpUtil.fetchBytes(url, headers, net);
+                return HttpUtil.fetchBytes(url, headers, net, cancel);
             } catch (IOException e) {
+                if (cancel != null && cancel.get()) throw new IOException("已取消");
                 last = e;
                 if (HttpUtil.isForbidden(e)) throw e;
                 String m = e.getMessage() == null ? "" : e.getMessage();
@@ -703,6 +717,7 @@ public final class HlsDownloader {
                 } catch (InterruptedException ie) {
                     throw new IOException("已取消");
                 }
+                if (cancel != null && cancel.get()) throw new IOException("已取消");
             }
         }
         throw last == null ? new IOException("下载失败") : last;
@@ -714,8 +729,9 @@ public final class HlsDownloader {
         for (int attempt = 0; attempt < 4; attempt++) {
             if (cancel != null && cancel.get()) throw new IOException("已取消");
             try {
-                return HttpUtil.fetchText(url, headers, net).body;
+                return HttpUtil.fetchText(url, headers, net, cancel).body;
             } catch (IOException e) {
+                if (cancel != null && cancel.get()) throw new IOException("已取消");
                 last = e;
                 if (HttpUtil.isForbidden(e)) throw e;
                 try {
@@ -723,6 +739,7 @@ public final class HlsDownloader {
                 } catch (InterruptedException ie) {
                     throw new IOException("已取消");
                 }
+                if (cancel != null && cancel.get()) throw new IOException("已取消");
             }
         }
         throw last == null ? new IOException("播放列表加载失败") : last;

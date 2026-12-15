@@ -2,8 +2,15 @@ import com.dsh.m3u8tool.HlsParser;
 import com.dsh.m3u8tool.HttpUtil;
 import com.dsh.m3u8tool.M3u8Parser;
 import com.dsh.m3u8tool.PlayProgress;
+import com.dsh.m3u8tool.TaskDedupe;
 
+import java.io.IOException;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class ParserTest {
     static int passed = 0;
@@ -21,7 +28,7 @@ public class ParserTest {
         return list.contains(url);
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         String html = "<html><head><title>测试视频 - 站点</title></head><body>"
                 + "<script>var url = \"https:\\/\\/cdn.example.com\\/live\\/index.m3u8?token=abc\";</script>"
                 + "<script>var rel = \"/video/720/index.m3u8\";</script>"
@@ -124,6 +131,55 @@ public class ParserTest {
         check(PlayProgress.positionToSave(true, 50000, 1000) == 50000, "restore target protects early position");
         check(PlayProgress.positionToSave(true, 50000, 49000) == 49000, "real position after seek saves");
         check(PlayProgress.positionToSave(false, -1, 12345) == 12345, "normal save");
+        check(TaskDedupe.key("https://a.com/v.m3u8?token=1", "视频", "", "Download/DSH-Go")
+                .equals(TaskDedupe.key("https://a.com/v.m3u8?token=2", "视频", "", "Download/DSH-Go")),
+                "task dedupe ignores token query");
+        check(TaskDedupe.key("https://a.com/v.m3u8", "视频", "视频.mp4", "Download/DSH-Go")
+                .equals(TaskDedupe.key("https://a.com/v.m3u8", "视频.mp4", "", "Download/DSH-Go")),
+                "task dedupe ignores mp4 extension");
+        check(!TaskDedupe.key("https://a.com/v.m3u8", "视频", "", "Download/DSH-Go")
+                .equals(TaskDedupe.key("https://a.com/v.m3u8", "视频", "", "Download/Other")),
+                "task dedupe separates directories");
+        check(TaskDedupe.score(false, 80, 100) > TaskDedupe.score(false, 20, 100),
+                "dedupe keeps more progress");
+        check(TaskDedupe.score(true, 100, 100) > TaskDedupe.score(false, 99, 100),
+                "dedupe prefers completed task");
+
+        final ServerSocket ss = new ServerSocket(0);
+        final AtomicReference<Socket> held = new AtomicReference<>();
+        Thread server = new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    Socket s = ss.accept();
+                    held.set(s);
+                    Thread.sleep(5000);
+                } catch (Exception ignore) {}
+            }
+        });
+        server.setDaemon(true);
+        server.start();
+        final AtomicBoolean cancel = new AtomicBoolean(false);
+        Thread stopper = new Thread(new Runnable() {
+            @Override public void run() {
+                try { Thread.sleep(250); } catch (Exception ignore) {}
+                cancel.set(true);
+            }
+        });
+        stopper.start();
+        long t0 = System.currentTimeMillis();
+        boolean aborted = false;
+        try {
+            HttpUtil.fetchBytes("http://127.0.0.1:" + ss.getLocalPort() + "/hang",
+                    new HashMap<String, String>(), null, cancel);
+        } catch (IOException e) {
+            aborted = true;
+        }
+        long elapsed = System.currentTimeMillis() - t0;
+        check(aborted, "cancel aborts in-flight HTTP request");
+        check(elapsed < 3000, "cancel latency under 3 seconds");
+        cancel.set(true);
+        try { Socket s = held.get(); if (s != null) s.close(); } catch (Exception ignore) {}
+        try { ss.close(); } catch (Exception ignore) {}
 
         System.out.println("ALL " + passed + " PARSER TESTS PASSED");
     }

@@ -71,15 +71,16 @@ import java.util.Locale;
 import java.util.Map;
 
 public class MainActivity extends Activity {
-    private static final int C_BG = 0xFF0F1115;
-    private static final int C_CARD = 0xFF1A1D24;
-    private static final int C_INPUT = 0xFF151920;
-    private static final int C_BTN = 0xFF2A2F3A;
-    private static final int C_BORDER = 0xFF2A2F3A;
-    private static final int C_ACCENT = 0xFF4F8CFF;
-    private static final int C_TEXT = 0xFFF2F4F8;
-    private static final int C_SUB = 0xFF9AA1AE;
-    private static final int C_DIM = 0xFF7C8494;
+    private static final int C_BG = 0xFF0B0E14;
+    private static final int C_CARD = 0xFF161B24;
+    private static final int C_INPUT = 0xFF0F141C;
+    private static final int C_BTN = 0xFF232B39;
+    private static final int C_BORDER = 0xFF2C3545;
+    private static final int C_ACCENT = 0xFF5B8DFF;
+    private static final int C_TEXT = 0xFFF4F6FA;
+    private static final int C_SUB = 0xFF9BA6B8;
+    private static final int C_DIM = 0xFF778396;
+    private static final int C_DANGER = 0xFFFF8B8B;
 
     private EditText input;
     private TextView resultView;
@@ -90,6 +91,7 @@ public class MainActivity extends Activity {
     private Button copyBtn;
     private Button playBtn;
     private Button downloadBtn;
+    private Button tasksBtn;
     private EditText dirInput;
     private EditText nameInput;
     private final Button[] concBtns = new Button[6];
@@ -106,6 +108,17 @@ public class MainActivity extends Activity {
     private volatile boolean parsing = false;
     private volatile boolean downloading = false;
     private DownloadCenter.Listener downloadListener;
+    private DownloadCenter.TaskListener taskListener;
+    private Dialog taskDialog;
+    private LinearLayout taskListBox;
+    private ScrollView taskScroll;
+    private boolean taskRefreshPending = false;
+    private final Runnable taskRefreshRunnable = new Runnable() {
+        @Override public void run() {
+            taskRefreshPending = false;
+            refreshTaskList();
+        }
+    };
     private boolean sawActiveDownload = false;
     private long lastHandledDownloadSeq = -1;
     private static final int[] CONC_OPTIONS = {1, 4, 8, 12, 16, 32};
@@ -129,6 +142,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(C_BG);
         getWindow().setNavigationBarColor(C_BG);
+        DownloadCenter.get().init(this);
         setContentView(buildUi());
         updateButtons();
         handleIntent(getIntent());
@@ -141,6 +155,15 @@ public class MainActivity extends Activity {
                         applyDownloadState(s);
                     }
                 });
+            }
+        };
+        taskListener = new DownloadCenter.TaskListener() {
+            @Override
+            public void onTasksChanged(java.util.List<DownloadCenter.TaskInfo> tasks) {
+                if (!taskRefreshPending) {
+                    taskRefreshPending = true;
+                    main.postDelayed(taskRefreshRunnable, 350);
+                }
             }
         };
     }
@@ -161,11 +184,13 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         if (downloadListener != null) DownloadCenter.get().addListener(downloadListener);
+        if (taskListener != null) DownloadCenter.get().addTaskListener(taskListener);
     }
 
     @Override
     protected void onStop() {
         if (downloadListener != null) DownloadCenter.get().removeListener(downloadListener);
+        if (taskListener != null) DownloadCenter.get().removeTaskListener(taskListener);
         super.onStop();
     }
 
@@ -178,6 +203,12 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (taskListener != null) DownloadCenter.get().removeTaskListener(taskListener);
+        main.removeCallbacks(taskRefreshRunnable);
+        if (taskDialog != null) {
+            try { taskDialog.dismiss(); } catch (Exception ignore) {}
+            taskDialog = null;
+        }
         if (webDialog != null) {
             try { webDialog.dismiss(); } catch (Exception ignore) {}
         }
@@ -693,7 +724,8 @@ public class MainActivity extends Activity {
         b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         b.setAllCaps(false);
         b.setGravity(Gravity.CENTER);
-        GradientDrawable shape = round(bg, 12, 0);
+        GradientDrawable shape = round(bg, 12,
+                bg == C_BTN || bg == C_ACCENT ? C_BORDER : 0);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape, null));
         b.setPadding(dp(6), 0, dp(6), 0);
         b.setMinHeight(0);
@@ -726,9 +758,29 @@ public class MainActivity extends Activity {
         sv.addView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        root.addView(tv("M3U8 小工具", 24, C_TEXT, true));
-        TextView sub = tv("解析 · 在线播放 · 下载 · 本地播放", 13, C_SUB, false);
-        sub.setPadding(0, dp(4), 0, dp(20));
+        String version = "";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignore) {}
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.BOTTOM);
+        TextView appTitle = tv("M3U8 小工具", 23, C_TEXT, true);
+        appTitle.setIncludeFontPadding(false);
+        header.addView(appTitle);
+        TextView versionView = tv("v" + (version == null ? "" : version), 11, 0xFF9DBBFF, false);
+        versionView.setIncludeFontPadding(false);
+        versionView.setPadding(dp(8), dp(2), dp(8), dp(2));
+        versionView.setBackground(round(0xFF1B2942, 8, 0xFF30436A));
+        LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        verLp.leftMargin = dp(8);
+        verLp.bottomMargin = dp(1);
+        header.addView(versionView, verLp);
+        root.addView(header);
+
+        TextView sub = tv("解析 · 在线播放 · 下载 · 本地播放", 12, C_SUB, false);
+        sub.setPadding(0, dp(7), 0, dp(20));
         root.addView(sub);
 
         root.addView(tv("视频页面 URL 或 m3u8 地址", 12, C_SUB, false));
@@ -756,7 +808,7 @@ public class MainActivity extends Activity {
                 return false;
             }
         });
-        urlRow.addView(input, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        urlRow.addView(input, new LinearLayout.LayoutParams(0, dp(44), 1f));
         Button clearBtn = mkBtn("✕", C_BTN);
         clearBtn.setTextSize(15);
         clearBtn.setPadding(0, 0, 0, 0);
@@ -767,7 +819,7 @@ public class MainActivity extends Activity {
                 input.requestFocus();
             }
         });
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(44), dp(52));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(37), dp(44));
         clp.leftMargin = dp(6);
         urlRow.addView(clearBtn, clp);
         pasteBtn = mkBtn("粘贴", C_BTN);
@@ -777,7 +829,7 @@ public class MainActivity extends Activity {
                 pasteFromClipboard();
             }
         });
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(64), dp(52));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(54), dp(44));
         plp.leftMargin = dp(8);
         urlRow.addView(pasteBtn, plp);
         root.addView(urlRow);
@@ -791,26 +843,41 @@ public class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams parseLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
         parseLp.topMargin = dp(12);
         root.addView(parseBtn, parseLp);
 
-        Button localBtn = mkBtn("本地播放 / 缓存视频", C_BTN);
+        LinearLayout quickRow = new LinearLayout(this);
+        quickRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button localBtn = mkBtn("本地播放", C_BTN);
+        localBtn.setTextSize(13);
         localBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 chooseLocal();
             }
         });
-        LinearLayout.LayoutParams localLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
-        localLp.topMargin = dp(8);
-        root.addView(localBtn, localLp);
+        quickRow.addView(localBtn, new LinearLayout.LayoutParams(0, dp(37), 1f));
+        tasksBtn = mkBtn("下载任务", C_BTN);
+        tasksBtn.setTextSize(13);
+        tasksBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showTaskList();
+            }
+        });
+        LinearLayout.LayoutParams tasksLp = new LinearLayout.LayoutParams(0, dp(37), 1f);
+        tasksLp.leftMargin = dp(8);
+        quickRow.addView(tasksBtn, tasksLp);
+        LinearLayout.LayoutParams quickLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        quickLp.topMargin = dp(8);
+        root.addView(quickRow, quickLp);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(C_CARD, 14, C_BORDER));
-        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setBackground(round(C_CARD, 16, C_BORDER));
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cardLp.topMargin = dp(16);
@@ -820,8 +887,13 @@ public class MainActivity extends Activity {
         resultView = tv("尚未解析", 14, C_DIM, false);
         resultView.setTextIsSelectable(true);
         resultView.setLineSpacing(dp(4), 1.0f);
-        resultView.setPadding(0, dp(6), 0, dp(12));
-        card.addView(resultView);
+        resultView.setPadding(dp(10), dp(9), dp(10), dp(9));
+        resultView.setBackground(round(C_INPUT, 10, C_BORDER));
+        LinearLayout.LayoutParams resultLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        resultLp.topMargin = dp(8);
+        resultLp.bottomMargin = dp(12);
+        card.addView(resultView, resultLp);
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -847,23 +919,26 @@ public class MainActivity extends Activity {
                 onDownloadClick();
             }
         });
-        btnRow.addView(copyBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
-        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        btnRow.addView(copyBtn, new LinearLayout.LayoutParams(0, dp(37), 1f));
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, dp(37), 1f);
         l2.leftMargin = dp(8);
         btnRow.addView(playBtn, l2);
-        LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(0, dp(37), 1f);
         l3.leftMargin = dp(8);
         btnRow.addView(downloadBtn, l3);
         card.addView(btnRow);
 
-        card.addView(tv("下载设置", 12, C_SUB, false), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView settingsTitle = tv("下载设置", 12, C_SUB, false);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.topMargin = dp(16);
+        card.addView(settingsTitle, stLp);
         LinearLayout concRow = new LinearLayout(this);
         concRow.setOrientation(LinearLayout.HORIZONTAL);
         concRow.setGravity(Gravity.CENTER_VERTICAL);
         concRow.setPadding(0, dp(6), 0, 0);
         TextView concLabel = tv("并发", 12, C_SUB, false);
-        concRow.addView(concLabel, new LinearLayout.LayoutParams(dp(38), dp(34)));
+        concRow.addView(concLabel, new LinearLayout.LayoutParams(dp(38), dp(29)));
         for (int i = 0; i < CONC_OPTIONS.length; i++) {
             final int value = CONC_OPTIONS[i];
             Button b = mkBtn(String.valueOf(value), C_BTN);
@@ -877,26 +952,30 @@ public class MainActivity extends Activity {
                 }
             });
             concBtns[i] = b;
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(34), 1f);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(29), 1f);
             blp.leftMargin = dp(3);
             concRow.addView(b, blp);
         }
         card.addView(concRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        card.addView(tv("保存目录（Download 下，可含子目录）", 11, C_DIM, false),
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView dirLabel = tv("保存目录（Download 下，可含子目录）", 11, C_DIM, false);
+        LinearLayout.LayoutParams dirLabelLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dirLabelLp.topMargin = dp(10);
+        card.addView(dirLabel, dirLabelLp);
         dirInput = mkEdit("Download/DSH-Go", "Download/DSH-Go");
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
         dlp.topMargin = dp(4);
         card.addView(dirInput, dlp);
-        card.addView(tv("文件名（留空则用页面标题）", 11, C_DIM, false),
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView nameLabel = tv("文件名（留空则用页面标题）", 11, C_DIM, false);
+        LinearLayout.LayoutParams nameLabelLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nameLabelLp.topMargin = dp(10);
+        card.addView(nameLabel, nameLabelLp);
         nameInput = mkEdit("自定义文件名，不含扩展名", "");
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
         nlp.topMargin = dp(4);
         card.addView(nameInput, nlp);
         updateConcButtons();
@@ -915,25 +994,18 @@ public class MainActivity extends Activity {
         statusView.setPadding(0, dp(8), 0, 0);
         root.addView(statusView);
 
-        TextView tips = tv("提示\n• 解析到多个地址时可以选择\n• 播放与下载自动携带页面 Cookie / Referer\n• 下载合并为 .ts/.mp4，目录和文件名可在解析卡片内自定义，支持断点续传\n• 播放器支持亮度/音量手势、锁定、截图、倍速滑条与拖动预览\n• 若解析不到，页面可能由 JS 动态加载或需要登录",
-                12, C_DIM, false);
+        LinearLayout tipsBox = new LinearLayout(this);
+        tipsBox.setOrientation(LinearLayout.VERTICAL);
+        tipsBox.setBackground(round(0xFF10151E, 12, C_BORDER));
+        tipsBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+        TextView tips = tv("提示\n• 解析到多个地址时可选择\n• 播放与下载自动携带页面 Cookie / Referer\n• 下载任务可暂停、继续，关闭软件后仍会保留\n• 播放页左侧可切换倍速、原画截图和锁定",
+                11.5f, C_DIM, false);
         tips.setLineSpacing(dp(4), 1.0f);
+        tipsBox.addView(tips);
         LinearLayout.LayoutParams tipsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tipsLp.topMargin = dp(22);
-        root.addView(tips, tipsLp);
-
-        String version = "";
-        try {
-            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception ignore) {}
-        TextView versionView = tv("M3U8小工具  v" + (version == null ? "" : version), 11, C_DIM, false);
-        versionView.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        verLp.topMargin = dp(18);
-        verLp.bottomMargin = dp(10);
-        root.addView(versionView, verLp);
+        tipsLp.topMargin = dp(20);
+        root.addView(tipsBox, tipsLp);
         return sv;
     }
 
@@ -943,7 +1015,7 @@ public class MainActivity extends Activity {
             boolean sel = CONC_OPTIONS[i] == concurrency;
             concBtns[i].setBackground(new RippleDrawable(
                     ColorStateList.valueOf(0x33FFFFFF),
-                    round(sel ? C_ACCENT : C_BTN, 10, 0), null));
+                    round(sel ? C_ACCENT : C_BTN, 10, sel ? 0 : C_BORDER), null));
             concBtns[i].setTextColor(sel ? Color.WHITE : C_TEXT);
         }
     }
@@ -951,14 +1023,18 @@ public class MainActivity extends Activity {
     private void updateButtons() {
         downloading = DownloadCenter.get().isActive();
         boolean has = currentM3u8 != null;
-        boolean busy = parsing || downloading;
+        boolean busy = parsing;
         copyBtn.setEnabled(has && !parsing);
         copyBtn.setAlpha((has && !parsing) ? 1f : 0.4f);
         playBtn.setEnabled(has && !parsing);
         playBtn.setAlpha((has && !parsing) ? 1f : 0.4f);
         downloadBtn.setEnabled(has && !parsing);
         downloadBtn.setAlpha((has && !parsing) ? 1f : 0.4f);
-        downloadBtn.setText(downloading ? "取消下载" : "一键下载");
+        downloadBtn.setText("一键下载");
+        if (tasksBtn != null) {
+            int count = DownloadCenter.get().getTasks().size();
+            tasksBtn.setText(count > 0 ? "下载任务（" + count + "）" : "下载任务");
+        }
         parseBtn.setEnabled(!busy);
         parseBtn.setAlpha(busy ? 0.4f : 1f);
         pasteBtn.setEnabled(!busy);
@@ -1004,10 +1080,6 @@ public class MainActivity extends Activity {
             return;
         }
         if (parsing) return;
-        if (DownloadCenter.get().isActive()) {
-            toast("正在下载中，请稍候");
-            return;
-        }
         final String url = M3u8Parser.normalizeInput(M3u8Parser.extractFirstUrl(raw));
         streamReferer = null;
         streamUserAgent = null;
@@ -1256,7 +1328,7 @@ public class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(37));
         clp.setMargins(dp(8), dp(6), dp(8), dp(8));
         box.addView(close, clp);
 
@@ -1457,10 +1529,6 @@ public class MainActivity extends Activity {
     }
 
     private void onDownloadClick() {
-        if (DownloadCenter.get().isActive()) {
-            DownloadCenter.get().cancel();
-            return;
-        }
         if (currentM3u8 == null) return;
         if (Build.VERSION.SDK_INT < 29
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -1484,7 +1552,7 @@ public class MainActivity extends Activity {
     }
 
     private void startDownload() {
-        if (DownloadCenter.get().isActive() || currentM3u8 == null) return;
+        if (currentM3u8 == null) return;
         final String url = currentM3u8;
         // 默认名与播放页保持一致，保证边下载边播放时访问同一个分片缓存目录
         final String name = currentTitle();
@@ -1492,9 +1560,15 @@ public class MainActivity extends Activity {
         final String dir = dirInput == null ? "Download/DSH-Go" : dirInput.getText().toString().trim();
         final String sourcePage = sourcePageUrl;
         final int conc = concurrency;
-        boolean started = DownloadCenter.get().start(this, url, sourcePage, buildHeaders(),
+        DownloadCenter.StartResult result = DownloadCenter.get().startTask(this, url, sourcePage, buildHeaders(),
                 name, fileName, dir, conc);
-        if (!started) toast("已经在后台下载中");
+        if (result.id > 0) {
+            toast(result.created ? "已创建下载任务，可在“下载任务列表”中查看"
+                    : "该视频已在列表中，已复用原任务");
+        } else {
+            toast("创建下载任务失败");
+        }
+        updateButtons();
     }
 
     private void applyDownloadState(final DownloadCenter.Snapshot s) {
@@ -1503,16 +1577,9 @@ public class MainActivity extends Activity {
             downloading = true;
             sawActiveDownload = true;
             updateButtons();
-            progress.setVisibility(View.VISIBLE);
+            progress.setVisibility(View.GONE);
             statusView.setTextColor(C_SUB);
-            if (s.total > 0) {
-                int pct = (int) (s.done * 100L / s.total);
-                progress.setProgress(pct);
-                statusView.setText("下载中 " + s.done + "/" + s.total + "（" + pct + "%）");
-            } else {
-                progress.setProgress(0);
-                statusView.setText("准备下载…".equals(s.stage) ? "准备下载…" : (s.stage.isEmpty() ? "下载中…" : s.stage));
-            }
+            statusView.setText("下载中，可在“下载任务列表”查看进度");
             return;
         }
         downloading = false;
@@ -1523,7 +1590,15 @@ public class MainActivity extends Activity {
         sawActiveDownload = false;
         if (parsing) return;
         progress.setVisibility(View.GONE);
-        if (s.finished) {
+        if ("paused".equals(s.state)) {
+            statusView.setTextColor(C_SUB);
+            statusView.setText("下载已暂停，可在任务列表中继续");
+            if (wasActive) toast("已暂停");
+        } else if ("deleted".equals(s.state)) {
+            statusView.setTextColor(C_SUB);
+            statusView.setText("下载任务已删除");
+            if (wasActive) toast("已删除任务");
+        } else if (s.finished) {
             statusView.setTextColor(0xFF7CE38B);
             statusView.setText("已保存：" + s.savedPath + "（最终大小 " + formatSize(s.savedSize) + "）");
             if (wasActive) toast("下载完成");
@@ -1535,6 +1610,295 @@ public class MainActivity extends Activity {
             statusView.setTextColor(0xFFFF6B6B);
             statusView.setText("下载失败：" + (s.error == null ? "未知错误" : s.error));
             if (wasActive) toast("下载失败");
+        }
+    }
+
+    private void showTaskList() {
+        DownloadCenter.get().init(this);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(round(C_CARD, 20, C_BORDER));
+        panel.setPadding(dp(16), dp(16), dp(16), dp(16));
+        panel.setElevation(dp(12));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = tv("下载任务列表", 17, C_TEXT, true);
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button close = mkBtn("✕", C_BTN);
+        close.setTextSize(12);
+        close.setPadding(0, 0, 0, 0);
+        header.addView(close, new LinearLayout.LayoutParams(dp(29), dp(29)));
+        panel.addView(header);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(box, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(160));
+        scrollLp.topMargin = dp(12);
+        panel.addView(scroll, scrollLp);
+
+        taskListBox = box;
+        taskScroll = scroll;
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(panel);
+        taskDialog = dialog;
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface d) {
+                taskDialog = null;
+                taskListBox = null;
+                taskScroll = null;
+            }
+        });
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+        dialog.show();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.92f);
+            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        refreshTaskList();
+    }
+
+    private void refreshTaskList() {
+        if (taskDialog == null || taskListBox == null || !taskDialog.isShowing()) return;
+        taskListBox.removeAllViews();
+        List<DownloadCenter.TaskInfo> list = DownloadCenter.get().getTasks();
+        if (taskScroll != null) {
+            int height = dp(130) + list.size() * dp(116);
+            int max = (int) (getResources().getDisplayMetrics().heightPixels * 0.58f);
+            taskScroll.getLayoutParams().height = Math.min(height, max);
+            taskScroll.requestLayout();
+        }
+        if (list.isEmpty()) {
+            TextView empty = tv("暂无下载任务\n解析视频后点击「一键下载」即可创建", 13, C_SUB, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setLineSpacing(dp(5), 1.0f);
+            taskListBox.addView(empty, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(150)));
+            return;
+        }
+        for (final DownloadCenter.TaskInfo t : list) {
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setBackground(round(C_INPUT, 14, C_BORDER));
+            item.setPadding(dp(12), dp(11), dp(12), dp(11));
+            String title = t.filename != null && !t.filename.trim().isEmpty()
+                    ? t.filename : t.suggestedName;
+            if (title == null || title.trim().isEmpty()) title = t.url;
+            TextView nameView = tv(title, 14, C_TEXT, true);
+            nameView.setSingleLine(true);
+            nameView.setEllipsize(TextUtils.TruncateAt.END);
+            item.addView(nameView);
+            String info;
+            int infoColor = C_SUB;
+            int pct = 0;
+            if (DownloadCenter.STATE_QUEUED.equals(t.state)) {
+                info = "排队中";
+                infoColor = C_DIM;
+            } else if (DownloadCenter.STATE_DOWNLOADING.equals(t.state)) {
+                if (t.total > 0) {
+                    pct = (int) (t.done * 100L / t.total);
+                    info = "下载中 " + t.done + "/" + t.total + "（" + pct + "%）";
+                } else {
+                    info = "下载中 · " + (t.stage == null || t.stage.isEmpty() ? "准备中" : t.stage);
+                }
+                infoColor = 0xFF9DBBFF;
+            } else if (DownloadCenter.STATE_PAUSED.equals(t.state)) {
+                info = "已暂停" + (t.total > 0 ? "（" + t.done + "/" + t.total + "）" : "");
+                infoColor = C_SUB;
+            } else if (DownloadCenter.STATE_COMPLETED.equals(t.state)) {
+                info = "已完成 · " + formatSize(t.savedSize);
+                infoColor = 0xFF7CE38B;
+            } else {
+                info = "失败：" + (t.error == null || t.error.isEmpty() ? "未知错误" : t.error);
+                infoColor = C_DANGER;
+            }
+            TextView infoView = tv(info, 12, infoColor, false);
+            infoView.setPadding(0, dp(4), 0, dp(8));
+            item.addView(infoView);
+            if (DownloadCenter.STATE_DOWNLOADING.equals(t.state) && pct > 0) {
+                ProgressBar pb = new ProgressBar(this, null,
+                        android.R.attr.progressBarStyleHorizontal);
+                pb.setMax(100);
+                pb.setProgress(pct);
+                pb.setProgressTintList(ColorStateList.valueOf(C_ACCENT));
+                pb.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF273142));
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(4));
+                plp.bottomMargin = dp(8);
+                item.addView(pb, plp);
+            }
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setGravity(Gravity.END);
+            if (!DownloadCenter.STATE_COMPLETED.equals(t.state)) {
+                Button concBtn = mkBtn("并发 " + t.concurrency, C_BTN);
+                concBtn.setTextSize(11.5f);
+                concBtn.setPadding(dp(4), 0, dp(4), 0);
+                concBtn.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        showTaskConcurrencyDialog(t);
+                    }
+                });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(78), dp(29));
+                clp.rightMargin = dp(6);
+                actions.addView(concBtn, clp);
+            }
+            if (DownloadCenter.STATE_DOWNLOADING.equals(t.state)
+                    || DownloadCenter.STATE_QUEUED.equals(t.state)) {
+                Button pause = mkBtn("暂停", C_BTN);
+                pause.setTextSize(12);
+                pause.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        DownloadCenter.get().pause(t.id);
+                        scheduleTaskRefresh();
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(70), dp(29));
+                lp.rightMargin = dp(8);
+                actions.addView(pause, lp);
+            } else if (DownloadCenter.STATE_PAUSED.equals(t.state)
+                    || DownloadCenter.STATE_ERROR.equals(t.state)) {
+                Button resume = mkBtn("继续", C_BTN);
+                resume.setTextSize(12);
+                resume.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        DownloadCenter.get().resume(MainActivity.this, t.id);
+                        scheduleTaskRefresh();
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(70), dp(29));
+                lp.rightMargin = dp(8);
+                actions.addView(resume, lp);
+            }
+            Button del = mkBtn("删除", C_BTN);
+            del.setTextSize(12);
+            del.setTextColor(C_DANGER);
+            del.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    confirmDeleteTask(t);
+                }
+            });
+            actions.addView(del, new LinearLayout.LayoutParams(dp(70), dp(29)));
+            item.addView(actions);
+            LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            itemLp.bottomMargin = dp(10);
+            taskListBox.addView(item, itemLp);
+        }
+    }
+
+    private void scheduleTaskRefresh() {
+        if (taskRefreshPending) return;
+        taskRefreshPending = true;
+        main.postDelayed(taskRefreshRunnable, 350);
+    }
+
+    private void showTaskConcurrencyDialog(final DownloadCenter.TaskInfo task) {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(round(C_CARD, 18, C_BORDER));
+        panel.setPadding(dp(18), dp(18), dp(18), dp(16));
+        TextView title = tv("单任务并发", 16, C_TEXT, true);
+        panel.addView(title);
+        TextView sub = tv("只影响当前任务；正在下载时会从已有缓存继续。", 12, C_SUB, false);
+        sub.setLineSpacing(dp(3), 1.0f);
+        sub.setPadding(0, dp(7), 0, dp(12));
+        panel.addView(sub);
+        for (int row = 0; row < 2; row++) {
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 3; col++) {
+                final int value = CONC_OPTIONS[row * 3 + col];
+                boolean sel = value == task.concurrency;
+                Button b = mkBtn(String.valueOf(value), sel ? C_ACCENT : C_BTN);
+                b.setTextColor(sel ? Color.WHITE : C_TEXT);
+                b.setTextSize(13);
+                b.setPadding(0, 0, 0, 0);
+                b.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        DownloadCenter.get().setConcurrency(task.id, value);
+                        dialog.dismiss();
+                        scheduleTaskRefresh();
+                        toast("已设置该任务并发为 " + value);
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(34), 1f);
+                lp.leftMargin = col == 0 ? 0 : dp(6);
+                line.addView(b, lp);
+            }
+            LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lineLp.bottomMargin = dp(6);
+            panel.addView(line, lineLp);
+        }
+        dialog.setContentView(panel);
+        dialog.show();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.88f);
+            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void confirmDeleteTask(final DownloadCenter.TaskInfo task) {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(round(C_CARD, 18, C_BORDER));
+        panel.setPadding(dp(18), dp(18), dp(18), dp(16));
+        TextView title = tv("删除任务", 16, C_TEXT, true);
+        panel.addView(title);
+        TextView msg = tv("删除该下载任务及其未完成的分片缓存？\n已合并完成的视频文件不会删除。", 13, C_SUB, false);
+        msg.setLineSpacing(dp(4), 1.0f);
+        msg.setPadding(0, dp(8), 0, dp(14));
+        panel.addView(msg);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.END);
+        Button cancel = mkBtn("取消", C_BTN);
+        cancel.setTextSize(13);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(88), dp(34));
+        clp.rightMargin = dp(8);
+        row.addView(cancel, clp);
+        Button ok = mkBtn("删除", C_ACCENT);
+        ok.setTextSize(13);
+        ok.setTextColor(Color.WHITE);
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+                DownloadCenter.get().delete(task.id);
+                scheduleTaskRefresh();
+            }
+        });
+        row.addView(ok, new LinearLayout.LayoutParams(dp(88), dp(34)));
+        panel.addView(row);
+        dialog.setContentView(panel);
+        dialog.show();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.88f);
+            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
     }
 

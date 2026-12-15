@@ -9,6 +9,11 @@ import java.nio.charset.Charset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.GZIPInputStream;
 
 /** 轻量 HTTP 工具：手动跟随重定向、记录 Cookie、处理 gzip。 */
@@ -57,8 +62,13 @@ public final class HttpUtil {
     }
 
     public static TextResult fetchText(String url, Map<String, String> headers, Net net) throws IOException {
+        return fetchText(url, headers, net, null);
+    }
+
+    public static TextResult fetchText(String url, Map<String, String> headers, Net net,
+                                       AtomicBoolean cancel) throws IOException {
         String[] meta = new String[3];
-        byte[] data = request(url, headers, net, meta);
+        byte[] data = request(url, headers, net, meta, cancel);
         TextResult r = new TextResult();
         r.finalUrl = meta[0];
         r.contentType = meta[1];
@@ -67,8 +77,23 @@ public final class HttpUtil {
     }
 
     public static byte[] fetchBytes(String url, Map<String, String> headers, Net net) throws IOException {
-        return request(url, headers, net, new String[3]);
+        return request(url, headers, net, new String[3], null);
     }
+
+    /** 可取消下载：取消标志置位后会主动断开正在进行的连接，避免阻塞到 30 秒读超时。 */
+    public static byte[] fetchBytes(String url, Map<String, String> headers, Net net,
+                                    AtomicBoolean cancel) throws IOException {
+        return request(url, headers, net, new String[3], cancel);
+    }
+
+    private static final ScheduledExecutorService CANCEL_WATCHER =
+            Executors.newSingleThreadScheduledExecutor(new java.util.concurrent.ThreadFactory() {
+                @Override public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "http-cancel");
+                    t.setDaemon(true);
+                    return t;
+                }
+            });
 
     /** 是否为鉴权失败（401/403），这类错误应刷新播放地址而不是原样重试。 */
     public static boolean isForbidden(Throwable e) {
@@ -102,20 +127,32 @@ public final class HttpUtil {
         return uniq.toArray(new String[0]);
     }
 
-    private static byte[] request(String url, Map<String, String> headers, Net net, String[] meta)
-            throws IOException {
+    private static byte[] request(String url, Map<String, String> headers, Net net, String[] meta,
+                                  final AtomicBoolean cancel) throws IOException {
         String current = url;
         final String[] uas = userAgents(headers);
         for (int hop = 0; hop < 6; hop++) {
             int lastCode = -1;
             for (int ui = 0; ui < uas.length; ui++) {
                 HttpURLConnection c = null;
+                ScheduledFuture<?> watcher = null;
                 try {
+                    if (cancel != null && cancel.get()) throw new IOException("已取消");
                     c = (HttpURLConnection) new URL(current).openConnection();
                     c.setInstanceFollowRedirects(false);
                     c.setConnectTimeout(12000);
                     c.setReadTimeout(30000);
                     c.setRequestMethod("GET");
+                    if (cancel != null) {
+                        final HttpURLConnection watchConn = c;
+                        watcher = CANCEL_WATCHER.scheduleAtFixedRate(new Runnable() {
+                            @Override public void run() {
+                                if (cancel.get()) {
+                                    try { watchConn.disconnect(); } catch (Throwable ignore) {}
+                                }
+                            }
+                        }, 100, 100, TimeUnit.MILLISECONDS);
+                    }
                     c.setRequestProperty("User-Agent", uas[ui]);
                     c.setRequestProperty("Accept", "*/*");
                     c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
@@ -174,7 +211,7 @@ public final class HttpUtil {
                     String enc = c.getContentEncoding();
                     boolean gzip = enc != null && enc.toLowerCase().contains("gzip");
                     InputStream in = gzip ? new GZIPInputStream(counted) : counted;
-                    byte[] data = readAll(in);
+                    byte[] data = readAll(in, cancel);
                     in.close();
                     // 服务器声明了长度但连接提前结束：宁可在下载器里重试，也不能把残缺分片写入缓存
                     if (!gzip && contentLength >= 0 && counted.count != contentLength) {
@@ -188,6 +225,7 @@ public final class HttpUtil {
                 } catch (Exception e) {
                     throw new IOException(e.getMessage() == null ? e.toString() : e.getMessage());
                 } finally {
+                    if (watcher != null) watcher.cancel(false);
                     if (c != null) c.disconnect();
                 }
             }
@@ -200,13 +238,15 @@ public final class HttpUtil {
         throw new IOException("重定向次数过多");
     }
 
-    private static byte[] readAll(InputStream in) throws IOException {
+    private static byte[] readAll(InputStream in, AtomicBoolean cancel) throws IOException {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         byte[] buf = new byte[16384];
         int r;
         while ((r = in.read(buf)) != -1) {
+            if (cancel != null && cancel.get()) throw new IOException("已取消");
             if (r > 0) bos.write(buf, 0, r);
         }
+        if (cancel != null && cancel.get()) throw new IOException("已取消");
         return bos.toByteArray();
     }
 

@@ -89,6 +89,8 @@ public class PlayerActivity extends Activity {
     private TextView exportBtn;
     private TextView lockBtn;
     private TextView speedBtn;
+    private TextView hqShotBtn;
+    private boolean hqScreenshot = false;
     private TextView curTimeView;
     private TextView durTimeView;
     private TextView hud;
@@ -281,6 +283,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        DownloadCenter.get().init(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -770,12 +773,12 @@ public class PlayerActivity extends Activity {
                 finish();
             }
         });
-        topBar.addView(closeBtn, new LinearLayout.LayoutParams(dp(36), dp(40)));
+        topBar.addView(closeBtn, new LinearLayout.LayoutParams(dp(31), dp(34)));
         titleView = mkText("在线播放", 14, Color.WHITE, true);
         titleView.setGravity(Gravity.CENTER_VERTICAL);
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, dp(34), 1f);
         tlp.leftMargin = dp(2);
         topBar.addView(titleView, tlp);
         downloadBtn = mkButton("下载", 12);
@@ -785,7 +788,7 @@ public class PlayerActivity extends Activity {
                 startPlayerDownload();
             }
         });
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(56), dp(36));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(48), dp(31));
         dlp.leftMargin = dp(4);
         topBar.addView(downloadBtn, dlp);
         exportBtn = mkButton("导出", 12);
@@ -796,7 +799,7 @@ public class PlayerActivity extends Activity {
             }
         });
         exportBtn.setVisibility(View.GONE);
-        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dp(56), dp(36));
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dp(48), dp(31));
         elp.leftMargin = dp(4);
         topBar.addView(exportBtn, elp);
         orientBtn = mkButton("横屏", 12);
@@ -806,7 +809,7 @@ public class PlayerActivity extends Activity {
                 toggleOrientation();
             }
         });
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(dp(56), dp(36));
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(dp(48), dp(31));
         olp.leftMargin = dp(4);
         topBar.addView(orientBtn, olp);
         FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
@@ -826,7 +829,7 @@ public class PlayerActivity extends Activity {
                 togglePlay();
             }
         });
-        FrameLayout.LayoutParams playLp = new FrameLayout.LayoutParams(dp(72), dp(72));
+        FrameLayout.LayoutParams playLp = new FrameLayout.LayoutParams(dp(61), dp(61));
         playLp.gravity = Gravity.CENTER;
         controls.addView(playBtn, playLp);
 
@@ -902,13 +905,13 @@ public class PlayerActivity extends Activity {
                 scheduleHide();
             }
         });
-        seekRow.addView(seekBar, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        seekRow.addView(seekBar, new LinearLayout.LayoutParams(0, dp(31), 1f));
         durTimeView = mkText("00:00", 12, Color.WHITE, false);
         durTimeView.setPadding(dp(6), 0, 0, 0);
         seekRow.addView(durTimeView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         bottomBar.addView(seekRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
 
         FrameLayout.LayoutParams bottomLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -916,7 +919,7 @@ public class PlayerActivity extends Activity {
         controls.addView(bottomBar, bottomLp);
 
         buffering = new ProgressBar(this);
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(44), dp(44));
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(37), dp(37));
         blp.gravity = Gravity.CENTER;
         buffering.setVisibility(View.GONE);
         controls.addView(buffering, blp);
@@ -933,9 +936,24 @@ public class PlayerActivity extends Activity {
                 takeScreenshot();
             }
         });
-        LinearLayout.LayoutParams shotLp = new LinearLayout.LayoutParams(dp(52), dp(40));
+        LinearLayout.LayoutParams shotLp = new LinearLayout.LayoutParams(dp(44), dp(34));
         shotLp.bottomMargin = dp(8);
         leftBar.addView(shotBtn, shotLp);
+        hqShotBtn = mkButton("原画关", 10);
+        hqShotBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (locked) return;
+                hqScreenshot = !hqScreenshot;
+                hqShotBtn.setText(hqScreenshot ? "原画开" : "原画关");
+                showHud(hqScreenshot ? "原画截图：开（优先提取原画帧）" : "原画截图：关");
+                showLeftBar();
+                scheduleHide();
+            }
+        });
+        LinearLayout.LayoutParams hqLp = new LinearLayout.LayoutParams(dp(44), dp(32));
+        hqLp.bottomMargin = dp(8);
+        leftBar.addView(hqShotBtn, hqLp);
         lockBtn = mkButton("🔒", 14);
         lockBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -943,7 +961,7 @@ public class PlayerActivity extends Activity {
                 setLocked(!locked);
             }
         });
-        leftBar.addView(lockBtn, new LinearLayout.LayoutParams(dp(52), dp(40)));
+        leftBar.addView(lockBtn, new LinearLayout.LayoutParams(dp(44), dp(34)));
         speedBtn = mkButton(SPEED_LABELS[speedIndex], 11);
         speedBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -958,7 +976,7 @@ public class PlayerActivity extends Activity {
                 scheduleHide();
             }
         });
-        LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(dp(52), dp(40));
+        LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(dp(44), dp(34));
         speedLp.topMargin = dp(8);
         leftBar.addView(speedBtn, speedLp);
         FrameLayout.LayoutParams leftLp = new FrameLayout.LayoutParams(
@@ -980,7 +998,7 @@ public class PlayerActivity extends Activity {
             }
         });
         FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(31));
         llp.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
         llp.leftMargin = dp(10);
         root.addView(lockOverlay, llp);
@@ -1293,6 +1311,64 @@ public class PlayerActivity extends Activity {
             toast("画面尚未准备好");
             return;
         }
+        if (hqScreenshot) {
+            final int pos = video.getCurrentPosition();
+            toast("正在提取原画帧…");
+            try {
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        Bitmap bmp = null;
+                        MediaMetadataRetriever r = new MediaMetadataRetriever();
+                        try {
+                            if (localPlayUrl != null) {
+                                r.setDataSource(localPlayUrl);
+                            } else if (localMode) {
+                                r.setDataSource(PlayerActivity.this, localUri);
+                            } else {
+                                r.setDataSource(url, headers);
+                            }
+                            bmp = r.getFrameAtTime(pos * 1000L,
+                                    MediaMetadataRetriever.OPTION_CLOSEST);
+                        } catch (Exception ignore) {
+                        } finally {
+                            try { r.release(); } catch (Exception ignore) {}
+                        }
+                        if (bmp != null && !destroyed) {
+                            try {
+                                final String saved = saveScreenshot(bmp);
+                                runOnUiThread(new Runnable() {
+                                    @Override public void run() {
+                                        if (!destroyed) toast("原画截图已保存：" + saved);
+                                    }
+                                });
+                                bmp.recycle();
+                                return;
+                            } catch (final Exception e) {
+                                bmp.recycle();
+                                runOnUiThread(new Runnable() {
+                                    @Override public void run() {
+                                        if (!destroyed) toast("原画截图失败，改用屏幕截图");
+                                    }
+                                });
+                            }
+                        }
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (!destroyed && !isFinishing()) pixelCopyScreenshot();
+                            }
+                        });
+                    }
+                }, "hq-screenshot").start();
+            } catch (Exception e) {
+                pixelCopyScreenshot();
+            }
+            return;
+        }
+        pixelCopyScreenshot();
+    }
+
+    private void pixelCopyScreenshot() {
         final int w = video.getWidth();
         final int h = video.getHeight();
         if (w <= 0 || h <= 0) {
@@ -1427,22 +1503,18 @@ public class PlayerActivity extends Activity {
             return;
         }
         if (url == null || url.trim().isEmpty()) return;
-        if (DownloadCenter.get().isActive()) {
-            toast("已经在后台下载中");
-            updateDownloadButton();
-            return;
-        }
         if (Build.VERSION.SDK_INT < 29
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 2001);
             return;
         }
-        boolean started = DownloadCenter.get().start(this, url, getIntent().getStringExtra("pageUrl"),
+        DownloadCenter.StartResult result = DownloadCenter.get().startTask(this, url,
+                getIntent().getStringExtra("pageUrl"),
                 new HashMap<String, String>(headers), downloadName, "", downloadDir,
                 downloadConcurrency);
-        if (started) toast("已开始后台下载");
-        else toast("已经在后台下载中");
+        if (result.id > 0) toast(result.created ? "已创建下载任务" : "该视频已在列表中，已复用原任务");
+        else toast("创建下载任务失败");
         updateDownloadButton();
     }
 
@@ -1452,10 +1524,9 @@ public class PlayerActivity extends Activity {
             downloadBtn.setVisibility(View.GONE);
             return;
         }
-        boolean active = DownloadCenter.get().isActive();
-        downloadBtn.setText(active ? "下载中" : "下载");
+        downloadBtn.setText("下载");
         downloadBtn.setEnabled(true);
-        downloadBtn.setAlpha(active ? 0.6f : 1f);
+        downloadBtn.setAlpha(1f);
     }
 
     private void applyDownloadState(DownloadCenter.Snapshot s) {
@@ -1473,7 +1544,11 @@ public class PlayerActivity extends Activity {
         boolean wasActive = sawActiveDownload;
         sawActiveDownload = false;
         if (!wasActive) return;
-        if (s.finished) {
+        if ("paused".equals(s.state)) {
+            toast("下载已暂停");
+        } else if ("deleted".equals(s.state)) {
+            toast("下载任务已删除");
+        } else if (s.finished) {
             if (!maybeSwitchToDownloadedFile(s)) toast("后台下载完成");
         } else if (s.cancelled) toast("已取消下载");
         else toast("下载失败：" + (s.error == null ? "未知错误" : s.error));
