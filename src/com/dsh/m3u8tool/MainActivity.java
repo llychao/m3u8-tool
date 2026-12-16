@@ -1011,7 +1011,7 @@ public class MainActivity extends Activity {
         tipsBox.setOrientation(LinearLayout.VERTICAL);
         tipsBox.setBackground(round(0xFF10151E, 12, C_BORDER));
         tipsBox.setPadding(dp(12), dp(10), dp(12), dp(10));
-        TextView tips = tv("提示\n• 解析到多个地址时可选择\n• 播放与下载自动携带页面 Cookie / Referer\n• 下载任务可暂停、继续，关闭软件后仍会保留\n• 播放页左侧可切换倍速、原画截图和锁定",
+        TextView tips = tv("提示\n• 解析到多个地址时可选择\n• 播放与下载自动携带页面 Cookie / Referer\n• 下载任务可暂停、继续，长按任务名复制原始链接，关闭软件后仍会保留\n• 播放页左侧可切换倍速、原画截图和锁定",
                 11.5f, C_DIM, false);
         tips.setLineSpacing(dp(4), 1.0f);
         tipsBox.addView(tips);
@@ -1718,6 +1718,19 @@ public class MainActivity extends Activity {
             nameView.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     showTaskNameTip(nameView, title);
+                }
+            });
+            nameView.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    String link = t.pageUrl != null && !t.pageUrl.trim().isEmpty()
+                            ? t.pageUrl.trim() : t.url;
+                    if (link == null || link.trim().isEmpty()) return true;
+                    ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("原始链接", link.trim()));
+                        toast("已复制原始链接");
+                    }
+                    return true;
                 }
             });
             item.addView(nameView);
