@@ -28,7 +28,7 @@ echo "[5/6] 校验包名/版本/权限"
 BADGE=$($AAPT dump badging "$APK")
 echo "$BADGE" | head -1
 echo "$BADGE" | grep -q "package: name='com.dsh.m3u8tool'" || { echo "包名错误"; exit 1; }
-echo "$BADGE" | grep -q "versionCode='32'" || { echo "versionCode 错误"; exit 1; }
+echo "$BADGE" | grep -q "versionCode='33'" || { echo "versionCode 错误"; exit 1; }
 echo "$BADGE" | grep -q "uses-permission: name='android.permission.INTERNET'" || { echo "缺少 INTERNET 权限"; exit 1; }
 
 echo "[6/6] 关键源码/资源检查"
@@ -105,6 +105,9 @@ grep -q 'setConcurrency' src/com/dsh/m3u8tool/DownloadCenter.java
 ! grep -q 'deletePartialCache' src/com/dsh/m3u8tool/DownloadCenter.java
 grep -q 'showTaskConcurrencyDialog' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'notifyTasksNow' src/com/dsh/m3u8tool/DownloadCenter.java
+grep -q 'applyTaskProgressOnly' src/com/dsh/m3u8tool/MainActivity.java
+grep -q 'segmentsVersion' src/com/dsh/m3u8tool/PlaybackProxy.java
+grep -q 'existingRows' src/com/dsh/m3u8tool/HlsDownloader.java
 [ -f res/drawable/ic_launcher.png ] || { echo "缺少图标"; exit 1; }
 
 cp -f "$APK" "../$APK"

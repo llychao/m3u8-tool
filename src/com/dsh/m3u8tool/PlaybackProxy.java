@@ -113,7 +113,7 @@ public final class PlaybackProxy {
         List<HlsParser.Segment> current = segs;
         SegCache c = cache;
         if (c == null || current == null || current.isEmpty()) return new CacheRanges(ranges, 0);
-        Map<Integer, Long> expected = SegmentCacheMeta.readSegments(ctx, cacheFolderRel);
+        Map<Integer, Long> expected = c.expectedSnapshot();
         if (expected.isEmpty()) {
             long total = 0;
             for (HlsParser.Segment s : current) total += Math.max(0, Math.round(s.duration * 1000));
@@ -675,6 +675,9 @@ public final class PlaybackProxy {
         final String folderRel;
         final File dir;
         final Pattern segPattern = Pattern.compile("^(\\d{6})( \\(\\d+\\))?\\.seg$");
+        private volatile Map<Integer, Long> expectedCache;
+        private long expectedStamp = Long.MIN_VALUE;
+        private final Map<Integer, Uri> verifiedUris = new ConcurrentHashMap<Integer, Uri>();
 
         SegCache(Context ctx, String relDir, String baseName) {
             this.ctx = ctx;
@@ -687,6 +690,22 @@ public final class PlaybackProxy {
             if (!media && !dir.exists() && !dir.mkdirs()) {
                 throw new IOException("无法创建缓存目录：" + dir);
             }
+        }
+
+        /** 完成记录只在文件版本变化时重新解析。 */
+        private synchronized Map<Integer, Long> expected() {
+            long stamp = SegmentCacheMeta.segmentsVersion(ctx, folderRel);
+            if (expectedCache == null || stamp != expectedStamp) {
+                Map<Integer, Long> loaded = SegmentCacheMeta.readSegments(ctx, folderRel);
+                verifiedUris.keySet().retainAll(loaded.keySet());
+                expectedCache = loaded;
+                expectedStamp = stamp;
+            }
+            return expectedCache;
+        }
+
+        Map<Integer, Long> expectedSnapshot() {
+            return new HashMap<Integer, Long>(expected());
         }
 
         void clearAll() {
@@ -705,6 +724,9 @@ public final class PlaybackProxy {
                 }
             }
             SegmentCacheMeta.clearSegments(ctx, folderRel);
+            expectedCache = null;
+            expectedStamp = Long.MIN_VALUE;
+            verifiedUris.clear();
         }
 
         /** 列出当前目录下所有分片 Uri；idx 为 null 时返回全部。 */
@@ -755,8 +777,10 @@ public final class PlaybackProxy {
         /** 只返回已完整写入（IS_PENDING=0）且字节数与完成记录一致的分片。 */
         private Uri findVerifiedUri(int idx) {
             if (!media) return null;
-            Map<Integer, Long> expected = SegmentCacheMeta.readSegments(ctx, folderRel);
+            Map<Integer, Long> expected = expected();
             if (!expected.containsKey(idx)) return null;
+            Uri hit = verifiedUris.get(idx);
+            if (hit != null) return hit;
             ContentResolver cr = ctx.getContentResolver();
             String[] proj = {MediaStore.MediaColumns._ID};
             String sel = MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
@@ -773,6 +797,7 @@ public final class PlaybackProxy {
                                 MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
                         long size = SegmentCacheMeta.mediaSize(ctx, u);
                         if (!SegmentCacheMeta.segmentComplete(expected, idx, size)) continue;
+                        verifiedUris.put(idx, u);
                         return u;
                     }
                 }
@@ -787,8 +812,7 @@ public final class PlaybackProxy {
             if (media) return findVerifiedUri(idx) != null;
             File f = new File(dir, String.format(Locale.US, "%06d.seg", idx));
             if (!f.isFile()) return false;
-            return SegmentCacheMeta.segmentComplete(
-                    SegmentCacheMeta.readSegments(ctx, folderRel), idx, f.length());
+            return SegmentCacheMeta.segmentComplete(expected(), idx, f.length());
         }
 
         /** 一次查询返回所有已完整缓存的分片索引（进度条展示用，按 SIZE 列快速判断）。 */
@@ -909,6 +933,8 @@ public final class PlaybackProxy {
                 done.put(MediaStore.MediaColumns.IS_PENDING, 0);
                 cr.update(uri, done, null, null);
                 SegmentCacheMeta.recordSegment(ctx, folderRel, idx, data.length);
+                verifiedUris.put(idx, uri);
+                expectedCache = null;
             } catch (Exception e) {
                 try {
                     cr.delete(uri, null, null);

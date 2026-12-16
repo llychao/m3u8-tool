@@ -695,7 +695,7 @@ public final class DownloadCenter {
                 arr.put(o);
             }
             app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .putString(KEY_TASKS, arr.toString()).commit();
+                    .putString(KEY_TASKS, arr.toString()).apply();
         } catch (Exception ignore) {}
     }
 

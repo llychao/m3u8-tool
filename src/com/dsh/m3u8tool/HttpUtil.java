@@ -240,7 +240,7 @@ public final class HttpUtil {
 
     private static byte[] readAll(InputStream in, AtomicBoolean cancel) throws IOException {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[16384];
+        byte[] buf = new byte[65536];
         int r;
         while ((r = in.read(buf)) != -1) {
             if (cancel != null && cancel.get()) throw new IOException("已取消");

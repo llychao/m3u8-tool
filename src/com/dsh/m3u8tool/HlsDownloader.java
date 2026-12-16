@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -132,6 +133,7 @@ public final class HlsDownloader {
         final Pattern segPattern = Pattern.compile("^(\\d{6})( \\(\\d+\\))?\\.seg$");
         final Map<Integer, Uri> uris = new ConcurrentHashMap<>();
         final Map<Integer, Long> expected = new ConcurrentHashMap<>();
+        final Set<Integer> existingRows = ConcurrentHashMap.newKeySet();
 
         SegStore(Context ctx, String relDir, String baseName) {
             this.ctx = ctx;
@@ -198,7 +200,42 @@ public final class HlsDownloader {
             expected.putAll(SegmentCacheMeta.readSegments(ctx, folderRel));
             if (media) {
                 uris.clear();
-                querySegUris(false);
+                existingRows.clear();
+                // 一次查询拿到目录里所有分片行（含未完成行），既校验已存在分片，也记录旧行避免逐片查询。
+                ContentResolver cr = ctx.getContentResolver();
+                String[] proj = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+                        MediaStore.MediaColumns.IS_PENDING};
+                String sel = MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+                String[] args = {folderRel + "/"};
+                Cursor c = null;
+                try {
+                    c = cr.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, proj, sel, args, null);
+                    if (c != null) {
+                        while (c.moveToNext()) {
+                            long id = c.getLong(0);
+                            String name = c.getString(1);
+                            int pending = c.getInt(2);
+                            if (name == null) continue;
+                            Matcher m = segPattern.matcher(name);
+                            if (!m.matches()) continue;
+                            int idx;
+                            try {
+                                idx = Integer.parseInt(m.group(1));
+                            } catch (Exception e) {
+                                continue;
+                            }
+                            existingRows.add(idx);
+                            if (pending != 0) continue;
+                            Uri u = android.content.ContentUris.withAppendedId(
+                                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
+                            long size = SegmentCacheMeta.mediaSize(ctx, u);
+                            if (SegmentCacheMeta.segmentComplete(expected, idx, size)) uris.put(idx, u);
+                        }
+                    }
+                } catch (Exception ignore) {
+                } finally {
+                    if (c != null) try { c.close(); } catch (Exception ignore) {}
+                }
                 return uris.size();
             }
             int n = 0;
@@ -225,6 +262,7 @@ public final class HlsDownloader {
             } else {
                 deleteFileDir(dir);
             }
+            existingRows.clear();
             expected.clear();
             SegmentCacheMeta.clearSegments(ctx, folderRel);
         }
@@ -290,7 +328,7 @@ public final class HlsDownloader {
                 return;
             }
             ContentResolver cr = ctx.getContentResolver();
-            deleteOldRows(idx);
+            if (existingRows.remove(idx)) deleteOldRows(idx);
             ContentValues v = new ContentValues();
             String name = String.format(Locale.US, "%06d.seg", idx);
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
@@ -312,6 +350,7 @@ public final class HlsDownloader {
                 done.put(MediaStore.MediaColumns.IS_PENDING, 0);
                 cr.update(uri, done, null, null);
                 uris.put(idx, uri);
+                existingRows.add(idx);
                 expected.put(idx, (long) data.length);
                 SegmentCacheMeta.recordSegment(ctx, folderRel, idx, data.length);
             } catch (Exception e) {
@@ -346,6 +385,7 @@ public final class HlsDownloader {
             } else {
                 deleteFileDir(dir);
             }
+            existingRows.clear();
             expected.clear();
             SegmentCacheMeta.clearSegments(ctx, folderRel);
         }

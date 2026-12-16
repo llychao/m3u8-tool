@@ -112,6 +112,7 @@ public class MainActivity extends Activity {
     private Dialog taskDialog;
     private LinearLayout taskListBox;
     private ScrollView taskScroll;
+    private final Map<Long, TaskRow> taskRows = new HashMap<Long, TaskRow>();
     private boolean taskRefreshPending = false;
     private final Runnable taskRefreshRunnable = new Runnable() {
         @Override public void run() {
@@ -129,6 +130,16 @@ public class MainActivity extends Activity {
     private static final int REQ_LOCAL_TREE = 3002;
 
     private volatile String currentTreeName = "合并视频";
+
+    private static class TaskRow {
+        long id;
+        int index;
+        String state;
+        String title;
+        int concurrency;
+        TextView infoView;
+        ProgressBar progressBar;
+    }
 
     private static class LocalChild {
         Uri uri;
@@ -162,7 +173,7 @@ public class MainActivity extends Activity {
             public void onTasksChanged(java.util.List<DownloadCenter.TaskInfo> tasks) {
                 if (!taskRefreshPending) {
                     taskRefreshPending = true;
-                    main.postDelayed(taskRefreshRunnable, 350);
+                    main.postDelayed(taskRefreshRunnable, 200);
                 }
             }
         };
@@ -1654,6 +1665,7 @@ public class MainActivity extends Activity {
                 taskDialog = null;
                 taskListBox = null;
                 taskScroll = null;
+                taskRows.clear();
             }
         });
         close.setOnClickListener(new View.OnClickListener() {
@@ -1673,8 +1685,10 @@ public class MainActivity extends Activity {
 
     private void refreshTaskList() {
         if (taskDialog == null || taskListBox == null || !taskDialog.isShowing()) return;
-        taskListBox.removeAllViews();
         List<DownloadCenter.TaskInfo> list = DownloadCenter.get().getTasks();
+        if (!list.isEmpty() && applyTaskProgressOnly(list)) return;
+        taskListBox.removeAllViews();
+        taskRows.clear();
         if (taskScroll != null) {
             int height = dp(130) + list.size() * dp(116);
             int max = (int) (getResources().getDisplayMetrics().heightPixels * 0.58f);
@@ -1694,9 +1708,7 @@ public class MainActivity extends Activity {
             item.setOrientation(LinearLayout.VERTICAL);
             item.setBackground(round(C_INPUT, 14, C_BORDER));
             item.setPadding(dp(12), dp(11), dp(12), dp(11));
-            String title = t.filename != null && !t.filename.trim().isEmpty()
-                    ? t.filename : t.suggestedName;
-            if (title == null || title.trim().isEmpty()) title = t.url;
+            String title = taskTitle(t);
             TextView nameView = tv(title, 14, C_TEXT, true);
             nameView.setSingleLine(true);
             nameView.setEllipsize(TextUtils.TruncateAt.END);
@@ -1797,13 +1809,67 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             itemLp.bottomMargin = dp(10);
             taskListBox.addView(item, itemLp);
+            TaskRow row = new TaskRow();
+            row.id = t.id;
+            row.index = taskRows.size();
+            row.state = t.state;
+            row.title = title;
+            row.concurrency = t.concurrency;
+            row.infoView = infoView;
+            row.progressBar = null;
+            for (int vi = 0; vi < item.getChildCount(); vi++) {
+                View child = item.getChildAt(vi);
+                if (child instanceof ProgressBar) { row.progressBar = (ProgressBar) child; break; }
+            }
+            taskRows.put(t.id, row);
         }
+    }
+
+    /** 任务集合、顺序和每个任务的状态都没变时，只更新进度文字和进度条，不重建整个列表。 */
+    private boolean applyTaskProgressOnly(List<DownloadCenter.TaskInfo> list) {
+        if (taskRows.size() != list.size()) return false;
+        for (int i = 0; i < list.size(); i++) {
+            DownloadCenter.TaskInfo t = list.get(i);
+            TaskRow row = taskRows.get(t.id);
+            if (row == null || row.index != i || !row.state.equals(t.state)
+                    || row.concurrency != t.concurrency || !row.title.equals(taskTitle(t))) return false;
+            String info;
+            int pct = 0;
+            if (DownloadCenter.STATE_QUEUED.equals(t.state)) {
+                info = "排队中";
+            } else if (DownloadCenter.STATE_DOWNLOADING.equals(t.state)) {
+                if (t.total > 0) {
+                    pct = (int) (t.done * 100L / t.total);
+                    info = "下载中 " + t.done + "/" + t.total + "（" + pct + "%）";
+                } else {
+                    info = "下载中 · " + (t.stage == null || t.stage.isEmpty() ? "准备中" : t.stage);
+                }
+            } else if (DownloadCenter.STATE_PAUSED.equals(t.state)) {
+                info = "已暂停" + (t.total > 0 ? "（" + t.done + "/" + t.total + "）" : "");
+            } else if (DownloadCenter.STATE_COMPLETED.equals(t.state)) {
+                info = "已完成 · " + formatSize(t.savedSize);
+            } else {
+                info = "失败：" + (t.error == null || t.error.isEmpty() ? "未知错误" : t.error);
+            }
+            boolean needBar = DownloadCenter.STATE_DOWNLOADING.equals(t.state) && pct > 0;
+            if (needBar != (row.progressBar != null)) return false;
+            row.infoView.setText(info);
+            if (row.progressBar != null) row.progressBar.setProgress(pct);
+        }
+        return true;
+    }
+
+    private String taskTitle(DownloadCenter.TaskInfo t) {
+        String title = t.filename != null && !t.filename.trim().isEmpty()
+                ? t.filename : t.suggestedName;
+        if (title == null || title.trim().isEmpty()) title = t.url;
+        return title;
     }
 
     private void scheduleTaskRefresh() {
         if (taskRefreshPending) return;
         taskRefreshPending = true;
-        main.postDelayed(taskRefreshRunnable, 350);
+        main.postDelayed(taskRefreshRunnable, 200);
     }
 
     private void showTaskConcurrencyDialog(final DownloadCenter.TaskInfo task) {

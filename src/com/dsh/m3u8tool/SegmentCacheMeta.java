@@ -139,6 +139,13 @@ final class SegmentCacheMeta {
         }
     }
 
+    /** 完成记录文件的版本标记；变化时才需要重新读取，避免每个分片都解析整个文件。 */
+    static long segmentsVersion(Context ctx, String folderRel) {
+        File f = segFile(ctx, folderRel);
+        if (!f.isFile()) return 0;
+        return f.lastModified() * 131L + f.length();
+    }
+
     static Map<Integer, Long> readSegments(Context ctx, String folderRel) {
         Map<Integer, Long> out = new HashMap<>();
         File f = segFile(ctx, folderRel);
