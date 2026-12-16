@@ -1560,8 +1560,8 @@ public class PlayerActivity extends Activity {
         while (d.endsWith("/")) d = d.substring(0, d.length() - 1);
         int idx = d.indexOf("Download/");
         if (idx >= 0) d = d.substring(idx);
-        if (d.isEmpty() || d.equalsIgnoreCase("Download")) d = "Download/DSH-Go";
-        if (!d.startsWith("Download/")) d = "Download/" + d;
+        if (d.isEmpty() || d.equalsIgnoreCase("Download")) d = "Download";
+        else if (!d.startsWith("Download/")) d = "Download/" + d;
         return d;
     }
 

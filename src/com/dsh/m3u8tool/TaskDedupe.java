@@ -12,7 +12,7 @@ public final class TaskDedupe {
         String low = base.toLowerCase(Locale.US);
         if (low.endsWith(".ts")) base = base.substring(0, base.length() - 3);
         else if (low.endsWith(".mp4")) base = base.substring(0, base.length() - 4);
-        String dir = directory == null || directory.trim().isEmpty() ? "Download/DSH-Go" : directory.trim();
+        String dir = directory == null || directory.trim().isEmpty() ? "Download" : directory.trim();
         return M3u8Parser.stableUrl(url) + "\n" + dir + "\n" + base;
     }
 

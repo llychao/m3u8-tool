@@ -140,6 +140,9 @@ public class ParserTest {
         check(!TaskDedupe.key("https://a.com/v.m3u8", "视频", "", "Download/DSH-Go")
                 .equals(TaskDedupe.key("https://a.com/v.m3u8", "视频", "", "Download/Other")),
                 "task dedupe separates directories");
+        check(TaskDedupe.key("https://a.com/v.m3u8", "视频", "", "")
+                .equals(TaskDedupe.key("https://a.com/v.m3u8", "视频", "", "Download")),
+                "task dedupe defaults to Download");
         check(TaskDedupe.score(false, 80, 100) > TaskDedupe.score(false, 20, 100),
                 "dedupe keeps more progress");
         check(TaskDedupe.score(true, 100, 100) > TaskDedupe.score(false, 99, 100),

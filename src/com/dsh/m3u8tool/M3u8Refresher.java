@@ -1,6 +1,7 @@
 package com.dsh.m3u8tool;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
 import java.io.IOException;
 import java.net.URL;
@@ -19,11 +20,13 @@ import java.util.Map;
 public final class M3u8Refresher {
     private static final long SUCCESS_COOLDOWN_MS = 8000L;
     private static final long FAIL_COOLDOWN_MS = 4000L;
+    private static final String URL_PREFS = "m3u8_refreshed_urls";
 
     private final Context context;
     private final String pageUrl;
     private final Map<String, String> headers;
     private final HttpUtil.Net net;
+    private final String urlCacheKey;
     private String currentUrl;
     private long version;
     private long lastSuccessAt;
@@ -35,8 +38,16 @@ public final class M3u8Refresher {
         this.context = context;
         this.pageUrl = pageUrl == null ? "" : pageUrl.trim();
         this.currentUrl = currentUrl == null ? "" : currentUrl.trim();
+        this.urlCacheKey = M3u8Parser.stableUrl(this.currentUrl);
         this.headers = headers == null ? new HashMap<String, String>() : headers;
         this.net = net == null ? new HttpUtil.Net() : net;
+        String remembered = loadRemembered(context, urlCacheKey);
+        if (remembered != null && !remembered.equals(this.currentUrl)
+                && !M3u8Parser.isExpiring(remembered, 30)) {
+            // 下载器或上次播放刷新出的可用地址直接复用，避免播放时再次等页面刷新。
+            this.currentUrl = remembered;
+            this.version = 1;
+        }
         // 统一由 net 管理 Cookie，避免 headers 里的旧 Cookie 覆盖刷新后的 Cookie。
         Iterator<Map.Entry<String, String>> it = this.headers.entrySet().iterator();
         while (it.hasNext()) {
@@ -122,12 +133,32 @@ public final class M3u8Refresher {
             currentUrl = fresh;
             version++;
             lastSuccessAt = System.currentTimeMillis();
+            remember(context, urlCacheKey, fresh);
         } else {
             // 页面刷新回来还是同一个地址，下次失败时必须继续尝试，不能卡在冷却期
             lastSuccessAt = 0;
         }
         lastError = "";
         return fresh;
+    }
+
+    private static String loadRemembered(Context ctx, String key) {
+        if (ctx == null || key == null || key.isEmpty()) return null;
+        try {
+            String v = ctx.getSharedPreferences(URL_PREFS, Context.MODE_PRIVATE)
+                    .getString(key, "");
+            return v == null || v.trim().isEmpty() ? null : v.trim();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void remember(Context ctx, String key, String url) {
+        if (ctx == null || key == null || key.isEmpty() || url == null || url.isEmpty()) return;
+        try {
+            ctx.getSharedPreferences(URL_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(key, url).apply();
+        } catch (Exception ignore) {}
     }
 
     private String tryHttp() {

@@ -50,7 +50,7 @@ public final class HlsDownloader {
 
     public interface Callback {
         void onStage(String text);
-        void onProgress(int done, int total);
+        void onProgress(int done, int total, long estimatedTotalBytes);
         void onDone(String savedPath, long size, String savedUri);
         void onError(String message);
     }
@@ -76,14 +76,14 @@ public final class HlsDownloader {
         t.start();
     }
 
-    private static String normalizeDir(String directory) {
+    static String normalizeDir(String directory) {
         String d = directory == null ? "" : directory.trim().replace('\\', '/');
         while (d.startsWith("/")) d = d.substring(1);
         while (d.endsWith("/")) d = d.substring(0, d.length() - 1);
         int idx = d.indexOf("Download/");
         if (idx >= 0) d = d.substring(idx);
-        if (d.isEmpty() || d.equalsIgnoreCase("Download")) d = "Download/DSH-Go";
-        if (!d.startsWith("Download/")) d = "Download/" + d;
+        if (d.isEmpty() || d.equalsIgnoreCase("Download")) d = "Download";
+        else if (!d.startsWith("Download/")) d = "Download/" + d;
         return d;
     }
 
@@ -109,6 +109,38 @@ public final class HlsDownloader {
             if (s.mapUrl != null) sb.append('|').append(M3u8Parser.stableUrl(s.mapUrl));
         }
         return sb.toString();
+    }
+
+    /** 根据已完成分片的平均大小估算整个视频大小。 */
+    static long estimateCachedBytes(Context ctx, String suggestedName, String filename,
+                                    String directory, int total) {
+        if (ctx == null || total <= 0) return 0;
+        String baseName = M3u8Parser.safeFileName(filename);
+        if (baseName.isEmpty()) baseName = M3u8Parser.safeFileName(suggestedName);
+        if (baseName.isEmpty()) return 0;
+        String low = baseName.toLowerCase(Locale.US);
+        if (low.endsWith(".ts")) baseName = baseName.substring(0, baseName.length() - 3);
+        else if (low.endsWith(".mp4")) baseName = baseName.substring(0, baseName.length() - 4);
+        if (baseName.isEmpty()) return 0;
+        Map<Integer, Long> rows = SegmentCacheMeta.readSegments(ctx, normalizeDir(directory) + "/" + baseName);
+        long sum = 0;
+        int n = 0;
+        for (Long v : rows.values()) {
+            if (v != null && v > 0) { sum += v; n++; }
+        }
+        if (n == 0) return 0;
+        return Math.round(sum * (double) total / n);
+    }
+
+    private static long estimateTotal(SegStore fs, int total) {
+        if (fs == null || total <= 0) return 0;
+        long sum = 0;
+        int n = 0;
+        for (Long v : fs.expected.values()) {
+            if (v != null && v > 0) { sum += v; n++; }
+        }
+        if (n == 0) return 0;
+        return Math.round(sum * (double) total / n);
     }
 
     /** 分片存储：API29+ 用 MediaStore 写入下载目录，低版本直接写文件。 */
@@ -448,7 +480,7 @@ public final class HlsDownloader {
                     ? "共 " + total + " 个分片，复用已有缓存 " + pre + " 个，剩余 "
                             + (total - pre) + " 个，并发 " + concurrency
                     : "共 " + total + " 个分片，并发 " + concurrency + "，开始下载…");
-            cb.onProgress(pre, total);
+            cb.onProgress(pre, total, estimateTotal(fs, total));
 
             final AtomicReference<String> firstErr = new AtomicReference<>();
             final Object refreshLock = new Object();
@@ -469,7 +501,7 @@ public final class HlsDownloader {
                             // 播放可能刚把这个分片缓存好了，拿到锁后再确认一次
                             if (fs.has(idx)) {
                                 int d = done.incrementAndGet();
-                                cb.onProgress(d, total);
+                                cb.onProgress(d, total, estimateTotal(fs, total));
                                 return null;
                             }
                             try {
@@ -486,7 +518,7 @@ public final class HlsDownloader {
                                         }
                                         fs.put(idx, data);
                                         int d = done.incrementAndGet();
-                                        cb.onProgress(d, total);
+                                        cb.onProgress(d, total, estimateTotal(fs, total));
                                         return null;
                                     } catch (IOException e) {
                                         last = e;

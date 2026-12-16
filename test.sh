@@ -28,7 +28,7 @@ echo "[5/6] 校验包名/版本/权限"
 BADGE=$($AAPT dump badging "$APK")
 echo "$BADGE" | head -1
 echo "$BADGE" | grep -q "package: name='com.dsh.m3u8tool'" || { echo "包名错误"; exit 1; }
-echo "$BADGE" | grep -q "versionCode='33'" || { echo "versionCode 错误"; exit 1; }
+echo "$BADGE" | grep -q "versionCode='36'" || { echo "versionCode 错误"; exit 1; }
 echo "$BADGE" | grep -q "uses-permission: name='android.permission.INTERNET'" || { echo "缺少 INTERNET 权限"; exit 1; }
 
 echo "[6/6] 关键源码/资源检查"

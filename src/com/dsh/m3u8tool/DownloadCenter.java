@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -48,8 +49,10 @@ public final class DownloadCenter {
         public final String savedPath;
         public final String savedUri;
         public final long savedSize;
+        public final long totalBytes;
         public final String error;
         public final long createdAt;
+        public final Map<String, String> headers;
 
         TaskInfo(Task t) {
             this.id = t.id;
@@ -66,8 +69,10 @@ public final class DownloadCenter {
             this.savedPath = t.savedPath;
             this.savedUri = t.savedUri;
             this.savedSize = t.savedSize;
+            this.totalBytes = t.totalBytes;
             this.error = t.error;
             this.createdAt = t.createdAt;
+            this.headers = new HashMap<String, String>(t.headers);
         }
     }
 
@@ -87,6 +92,7 @@ public final class DownloadCenter {
         String savedPath;
         String savedUri;
         long savedSize;
+        long totalBytes;
         String error;
         long createdAt;
     }
@@ -186,7 +192,7 @@ public final class DownloadCenter {
                     t.pageUrl = o.optString("pageUrl", "");
                     t.suggestedName = o.optString("suggestedName", "");
                     t.filename = o.optString("filename", "");
-                    t.directory = o.optString("directory", "Download/DSH-Go");
+                    t.directory = o.isNull("directory") ? "" : o.optString("directory", "").trim();
                     t.concurrency = o.optInt("concurrency", 4);
                     t.state = o.optString("state", STATE_PAUSED);
                     t.done = o.optInt("done", 0);
@@ -195,6 +201,7 @@ public final class DownloadCenter {
                     t.savedPath = o.optString("savedPath", "");
                     t.savedUri = o.optString("savedUri", "");
                     t.savedSize = o.optLong("savedSize", 0);
+                    t.totalBytes = o.optLong("totalBytes", 0);
                     t.error = o.optString("error", "");
                     t.createdAt = o.optLong("createdAt", System.currentTimeMillis());
                     JSONObject h = o.optJSONObject("headers");
@@ -206,6 +213,27 @@ public final class DownloadCenter {
                         }
                     }
                     if (t.url == null || t.url.isEmpty() || t.id <= 0) continue;
+                    if (t.directory.isEmpty()) {
+                        // v2.23 之前默认保存到 Download/DSH-Go；旧任务缺目录时不能跟新默认目录走。
+                        t.directory = "Download/DSH-Go";
+                    } else if (!STATE_COMPLETED.equals(t.state)) {
+                        // 兼容旧版本任务：如果旧默认目录里的分片明显更多，继续使用旧目录和旧缓存。
+                        String base = taskBaseName(t);
+                        if (!base.isEmpty()) {
+                            String curDir = HlsDownloader.normalizeDir(t.directory);
+                            String oldDir = "Download/DSH-Go";
+                            if (!oldDir.equals(curDir)) {
+                                int cur = SegmentCacheMeta.readSegments(app, curDir + "/" + base).size();
+                                int old = SegmentCacheMeta.readSegments(app, oldDir + "/" + base).size();
+                                if (old > cur && old > 0
+                                        && (t.done <= 0
+                                        || Math.abs(old - t.done) <= Math.abs(cur - t.done))) {
+                                    t.directory = oldDir;
+                                    t.stage = "已找到旧缓存，继续使用旧保存目录";
+                                }
+                            }
+                        }
+                    }
                     if (STATE_QUEUED.equals(t.state) || STATE_DOWNLOADING.equals(t.state)) {
                         t.state = STATE_PAUSED;
                         t.stage = "上次退出时未完成，已暂停";
@@ -213,12 +241,26 @@ public final class DownloadCenter {
                     if (STATE_PAUSED.equals(t.state) && (t.stage == null || t.stage.isEmpty())) {
                         t.stage = "已暂停";
                     }
+                    if (t.totalBytes <= 0 && t.total > 0 && t.savedSize <= 0) {
+                        t.totalBytes = HlsDownloader.estimateCachedBytes(app, t.suggestedName,
+                                t.filename, t.directory, t.total);
+                    }
                     tasks.add(t);
                     if (t.id >= nextId) nextId = t.id + 1;
                 }
             } catch (Exception ignore) {}
             persistLocked();
         }
+    }
+
+    private static String taskBaseName(Task t) {
+        String base = M3u8Parser.safeFileName(t.filename);
+        if (base.isEmpty()) base = M3u8Parser.safeFileName(t.suggestedName);
+        if (base.isEmpty()) return "";
+        String low = base.toLowerCase(Locale.US);
+        if (low.endsWith(".ts")) base = base.substring(0, base.length() - 3);
+        else if (low.endsWith(".mp4")) base = base.substring(0, base.length() - 4);
+        return base;
     }
 
     private Task findLocked(long id) {
@@ -258,7 +300,7 @@ public final class DownloadCenter {
         final boolean resumeExisting;
         synchronized (lock) {
             String dir = directory == null || directory.trim().isEmpty()
-                    ? "Download/DSH-Go" : directory.trim();
+                    ? "Download" : directory.trim();
             String key = TaskDedupe.key(url, suggestedName, filename, dir);
             Task best = null;
             long bestScore = Long.MIN_VALUE;
@@ -356,6 +398,7 @@ public final class DownloadCenter {
             next.error = null;
             next.done = 0;
             next.total = 0;
+            next.totalBytes = 0;
             launchId = next.id;
             seq++;
             state = snapshotOf(next, true, false, false, next.stage, null);
@@ -399,11 +442,11 @@ public final class DownloadCenter {
                 }
 
                 @Override
-                public void onProgress(final int done, final int total) {
+                public void onProgress(final int done, final int total, final long estimatedTotalBytes) {
                     main.post(new Runnable() {
                         @Override
                         public void run() {
-                            updateProgress(id, done, total);
+                            updateProgress(id, done, total, estimatedTotalBytes);
                         }
                     });
                 }
@@ -461,13 +504,14 @@ public final class DownloadCenter {
         persistProgress();
     }
 
-    private void updateProgress(final long id, final int done, final int total) {
+    private void updateProgress(final long id, final int done, final int total, final long estimatedTotalBytes) {
         boolean notifyTasksNow;
         synchronized (lock) {
             Task t = findLocked(id);
             if (t == null || !STATE_DOWNLOADING.equals(t.state) || activeId != id) return;
             t.done = Math.max(0, done);
             t.total = Math.max(0, total);
+            if (estimatedTotalBytes > 0) t.totalBytes = estimatedTotalBytes;
             t.stage = "下载中";
             seq++;
             state = snapshotOf(t, true, false, false, t.stage, null);
@@ -488,6 +532,7 @@ public final class DownloadCenter {
                 t.state = STATE_COMPLETED;
                 t.savedPath = path;
                 t.savedSize = size;
+                t.totalBytes = size > 0 ? size : t.totalBytes;
                 t.savedUri = savedUri;
                 t.stage = "";
                 t.error = null;
@@ -685,6 +730,7 @@ public final class DownloadCenter {
                 o.put("savedPath", t.savedPath == null ? "" : t.savedPath);
                 o.put("savedUri", t.savedUri == null ? "" : t.savedUri);
                 o.put("savedSize", t.savedSize);
+                o.put("totalBytes", t.totalBytes);
                 o.put("error", t.error == null ? "" : t.error);
                 o.put("createdAt", t.createdAt);
                 JSONObject h = new JSONObject();
