@@ -2,6 +2,7 @@ import com.dsh.m3u8tool.HlsParser;
 import com.dsh.m3u8tool.HttpUtil;
 import com.dsh.m3u8tool.M3u8Parser;
 import com.dsh.m3u8tool.PlayProgress;
+import com.dsh.m3u8tool.PrefetchPlanner;
 import com.dsh.m3u8tool.TaskDedupe;
 
 import java.io.IOException;
@@ -147,6 +148,49 @@ public class ParserTest {
                 "dedupe keeps more progress");
         check(TaskDedupe.score(true, 100, 100) > TaskDedupe.score(false, 99, 100),
                 "dedupe prefers completed task");
+
+        // 轮次区间规划：以 12 片、当前第 3 片、已缓存 1~3 为例
+        boolean[] pc = new boolean[12];
+        for (int i = 0; i < 3; i++) pc[i] = true;
+        PrefetchPlanner.Interval iv = PrefetchPlanner.plan(2, 12, pc);
+        check(iv != null && iv.start == 3 && iv.far == 5 && iv.end == 11,
+                "round1 interval 4-6");
+        for (int i = 3; i <= 5; i++) pc[i] = true;
+        iv = PrefetchPlanner.plan(2, 12, pc);
+        check(iv != null && iv.start == 6 && iv.far == 7 && iv.end == 11,
+                "round2 interval 7-8");
+        for (int i = 6; i <= 7; i++) pc[i] = true;
+        iv = PrefetchPlanner.plan(2, 12, pc);
+        check(iv != null && iv.start == 8 && iv.far == 9 && iv.end == 11,
+                "round3 interval 9-10");
+        for (int i = 8; i <= 9; i++) pc[i] = true;
+        iv = PrefetchPlanner.plan(2, 12, pc);
+        check(iv != null && iv.start == 10 && iv.far == 10,
+                "round4 both threads target 11");
+        pc[10] = true;
+        iv = PrefetchPlanner.plan(2, 12, pc);
+        check(iv != null && iv.start == 11 && iv.far == 11,
+                "round5 both threads target 12");
+        pc[11] = true;
+        check(PrefetchPlanner.plan(2, 12, pc) == null, "round loop ends when all cached");
+
+        boolean[] split = new boolean[100];
+        for (int i = 0; i < 30; i++) split[i] = true;
+        for (int i = 50; i < 100; i++) split[i] = true;
+        iv = PrefetchPlanner.plan(0, 100, split);
+        check(iv != null && iv.start == 30 && iv.far == 35 && iv.end == 49,
+                "prefetch stops at next cached segment");
+        boolean[] wrap = new boolean[10];
+        for (int i = 0; i < 10; i++) wrap[i] = true;
+        wrap[3] = false;
+        iv = PrefetchPlanner.plan(8, 10, wrap);
+        check(iv != null && iv.start == 3 && iv.far == 3, "prefetch wraps forward");
+        boolean[] onlyCurrent = new boolean[10];
+        for (int i = 1; i < 10; i++) onlyCurrent[i] = true;
+        check(PrefetchPlanner.plan(0, 10, onlyCurrent) == null, "prefetch skips current segment");
+        boolean[] all = new boolean[10];
+        for (int i = 0; i < 10; i++) all[i] = true;
+        check(PrefetchPlanner.allCached(10, all), "prefetch all cached detection");
 
         final ServerSocket ss = new ServerSocket(0);
         final AtomicReference<Socket> held = new AtomicReference<>();

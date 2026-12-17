@@ -166,12 +166,13 @@ public final class HlsDownloader {
         final Map<Integer, Uri> uris = new ConcurrentHashMap<>();
         final Map<Integer, Long> expected = new ConcurrentHashMap<>();
         final Set<Integer> existingRows = ConcurrentHashMap.newKeySet();
+        private volatile long expectedStamp = Long.MIN_VALUE;
 
         SegStore(Context ctx, String relDir, String baseName) {
             this.ctx = ctx;
             this.media = Build.VERSION.SDK_INT >= 29;
             this.folderRel = relDir + "/" + baseName;
-            this.dir = media ? null : new File(Environment.getExternalStorageDirectory(), folderRel);
+            this.dir = new File(Environment.getExternalStorageDirectory(), folderRel);
         }
 
         void ensureDir() throws IOException {
@@ -210,9 +211,7 @@ public final class HlsDownloader {
                                     MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
                             if (!includeAll) {
                                 long size = SegmentCacheMeta.mediaSize(ctx, u);
-                                if (!SegmentCacheMeta.segmentComplete(expected, idx, size)) {
-                                    continue;
-                                }
+                                if (size <= 0) continue;
                                 uris.put(idx, u);
                             }
                             out.add(u);
@@ -226,14 +225,100 @@ public final class HlsDownloader {
             return out;
         }
 
-        /** 载入已存在的分片，返回已存在的数量。 */
+        private void syncExpected(boolean force) {
+            long stamp = SegmentCacheMeta.segmentsVersion(ctx, folderRel);
+            if (force || stamp != expectedStamp) {
+                expected.clear();
+                expected.putAll(SegmentCacheMeta.readSegments(ctx, folderRel));
+                expectedStamp = stamp;
+            }
+        }
+
+        /** 查询目录中该序号已经完整写入的行（不依赖可能丢失的完成记录）。 */
+        private Uri findVerifiedRow(int idx) {
+            if (!media) return null;
+            ContentResolver cr = ctx.getContentResolver();
+            String[] proj = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME};
+            String sel = MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
+                    + MediaStore.MediaColumns.IS_PENDING + "=0 AND "
+                    + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?";
+            String[] args = {folderRel + "/", String.format(Locale.US, "%06d", idx) + "%"};
+            Cursor c = null;
+            try {
+                c = cr.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, proj, sel, args, null);
+                if (c != null) {
+                    Uri canonical = null;
+                    Uri fallback = null;
+                    String canonicalName = String.format(Locale.US, "%06d.seg", idx);
+                    while (c.moveToNext()) {
+                        long id = c.getLong(0);
+                        String name = c.getString(1);
+                        if (name == null) continue;
+                        Matcher m = segPattern.matcher(name);
+                        if (!m.matches() || Integer.parseInt(m.group(1)) != idx) continue;
+                        Uri u = android.content.ContentUris.withAppendedId(
+                                MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
+                        if (SegmentCacheMeta.mediaSize(ctx, u) <= 0) continue;
+                        if (name.equals(canonicalName)) canonical = u;
+                        else if (fallback == null) fallback = u;
+                    }
+                    return canonical != null ? canonical : fallback;
+                }
+            } catch (Exception ignore) {
+            } finally {
+                if (c != null) try { c.close(); } catch (Exception ignore) {}
+            }
+            return null;
+        }
+
+        /** 查询同序号任意一行（含 pending 残留），用于原地覆盖，避免删除后再插入触发 (1)。 */
+        private Uri findAnyRow(int idx) {
+            if (!media) return null;
+            ContentResolver cr = ctx.getContentResolver();
+            String[] proj = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME};
+            String sel = MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
+                    + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?";
+            String[] args = {folderRel + "/", String.format(Locale.US, "%06d", idx) + "%"};
+            Cursor c = null;
+            try {
+                c = cr.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, proj, sel, args, null);
+                if (c != null) {
+                    Uri canonical = null;
+                    Uri fallback = null;
+                    String canonicalName = String.format(Locale.US, "%06d.seg", idx);
+                    while (c.moveToNext()) {
+                        long id = c.getLong(0);
+                        String name = c.getString(1);
+                        if (name == null) continue;
+                        Matcher m = segPattern.matcher(name);
+                        if (!m.matches() || Integer.parseInt(m.group(1)) != idx) continue;
+                        Uri u = android.content.ContentUris.withAppendedId(
+                                MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
+                        if (name.equals(canonicalName)) canonical = u;
+                        else if (fallback == null) fallback = u;
+                    }
+                    return canonical != null ? canonical : fallback;
+                }
+            } catch (Exception ignore) {
+            } finally {
+                if (c != null) try { c.close(); } catch (Exception ignore) {}
+            }
+            return null;
+        }
+
+        /** 调度前快速跳过已知分片；工作线程拿锁后会再次动态查询。 */
+        boolean hasInitial(int idx) {
+            if (media) return uris.containsKey(idx);
+            return has(idx);
+        }
+
+        /** 载入已存在的分片，返回已存在的数量。直接复用目录内完整写入的分片，不依赖签名/完成记录。 */
         int scanPresent() {
-            expected.clear();
-            expected.putAll(SegmentCacheMeta.readSegments(ctx, folderRel));
+            syncExpected(true);
             if (media) {
                 uris.clear();
                 existingRows.clear();
-                // 一次查询拿到目录里所有分片行（含未完成行），既校验已存在分片，也记录旧行避免逐片查询。
+                SegmentCacheMeta.dedupeSegments(ctx, folderRel, segPattern);
                 ContentResolver cr = ctx.getContentResolver();
                 String[] proj = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
                         MediaStore.MediaColumns.IS_PENDING};
@@ -261,27 +346,66 @@ public final class HlsDownloader {
                             Uri u = android.content.ContentUris.withAppendedId(
                                     MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
                             long size = SegmentCacheMeta.mediaSize(ctx, u);
-                            if (SegmentCacheMeta.segmentComplete(expected, idx, size)) uris.put(idx, u);
+                            if (size <= 0) continue;
+                            Long old = expected.get(idx);
+                            if (old == null || old != size) {
+                                SegmentCacheMeta.recordSegment(ctx, folderRel, idx, (int) Math.min(size, Integer.MAX_VALUE));
+                                expected.put(idx, size);
+                            }
+                            Uri cur = uris.get(idx);
+                            String canonicalName = String.format(Locale.US, "%06d.seg", idx);
+                            if (cur == null || name.equals(canonicalName)) uris.put(idx, u);
                         }
                     }
                 } catch (Exception ignore) {
                 } finally {
                     if (c != null) try { c.close(); } catch (Exception ignore) {}
                 }
+                expectedStamp = SegmentCacheMeta.segmentsVersion(ctx, folderRel);
                 return uris.size();
             }
-            int n = 0;
+            // 低版本文件：同序号只保留 000001.seg（若只有 (1) 等旧名则直接改名复用）
+            Map<Integer, File> canonical = new HashMap<Integer, File>();
+            Map<Integer, File> fallback = new HashMap<Integer, File>();
             File[] fs = dir.listFiles();
             if (fs != null) {
                 for (File f : fs) {
                     Matcher m = segPattern.matcher(f.getName());
                     if (!m.matches()) continue;
-                    try {
-                        int idx = Integer.parseInt(m.group(1));
-                        if (SegmentCacheMeta.segmentComplete(expected, idx, f.length())) n++;
-                    } catch (Exception ignore) {}
+                    int idx;
+                    try { idx = Integer.parseInt(m.group(1)); } catch (Exception e) { continue; }
+                    String canonicalName = String.format(Locale.US, "%06d.seg", idx);
+                    if (f.getName().equals(canonicalName)) {
+                        if (f.length() > 0) canonical.put(idx, f);
+                    } else {
+                        fallback.put(idx, f);
+                    }
                 }
             }
+            int n = 0;
+            for (Map.Entry<Integer, File> e : fallback.entrySet()) {
+                int idx = e.getKey();
+                File f = e.getValue();
+                if (canonical.containsKey(idx)) {
+                    try { f.delete(); } catch (Exception ignore) {}
+                    continue;
+                }
+                File dst = new File(dir, String.format(Locale.US, "%06d.seg", idx));
+                if (f.length() > 0 && f.renameTo(dst)) canonical.put(idx, dst);
+            }
+            for (Map.Entry<Integer, File> e : canonical.entrySet()) {
+                File f = e.getValue();
+                if (f.isFile() && f.length() > 0) {
+                    long len = f.length();
+                    Long old = expected.get(e.getKey());
+                    if (old == null || old != len) {
+                        SegmentCacheMeta.recordSegment(ctx, folderRel, e.getKey(), (int) Math.min(len, Integer.MAX_VALUE));
+                        expected.put(e.getKey(), len);
+                    }
+                    n++;
+                }
+            }
+            expectedStamp = SegmentCacheMeta.segmentsVersion(ctx, folderRel);
             return n;
         }
 
@@ -290,19 +414,30 @@ public final class HlsDownloader {
                 for (Uri u : querySegUris(true)) {
                     try { ctx.getContentResolver().delete(u, null, null); } catch (Exception ignore) {}
                 }
-                uris.clear();
+                if (dir != null) dir.delete();
             } else {
                 deleteFileDir(dir);
             }
+            uris.clear();
             existingRows.clear();
             expected.clear();
-            SegmentCacheMeta.clearSegments(ctx, folderRel);
+            expectedStamp = Long.MIN_VALUE;
+            SegmentCacheMeta.clearMeta(ctx, folderRel);
+            PlaylistMeta.delete(ctx, folderRel);
         }
 
         boolean has(int idx) {
-            if (media) return uris.containsKey(idx);
+            if (media) {
+                if (uris.containsKey(idx)) return true;
+                Uri u = findVerifiedRow(idx);
+                if (u != null) {
+                    uris.put(idx, u);
+                    return true;
+                }
+                return false;
+            }
             File f = new File(dir, String.format(Locale.US, "%06d.seg", idx));
-            return f.isFile() && SegmentCacheMeta.segmentComplete(expected, idx, f.length());
+            return f.isFile() && f.length() > 0;
         }
 
         /** 删除同一序号的旧条目/失败残留，避免 MediaStore 自动改名导致读取错文件。 */
@@ -360,15 +495,24 @@ public final class HlsDownloader {
                 return;
             }
             ContentResolver cr = ctx.getContentResolver();
-            if (existingRows.remove(idx)) deleteOldRows(idx);
-            ContentValues v = new ContentValues();
-            String name = String.format(Locale.US, "%06d.seg", idx);
-            v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-            v.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH, folderRel + "/");
-            v.put(MediaStore.MediaColumns.IS_PENDING, 1);
-            Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-            if (uri == null) throw new IOException("无法创建分片文件 " + idx);
+            // 有同序号行就原地覆盖（包括崩溃残留的 pending 行），完全不删除重建，避免 MediaStore 自动改名 (1)
+            Uri uri = findAnyRow(idx);
+            boolean inserted = false;
+            if (uri != null) {
+                ContentValues pending = new ContentValues();
+                pending.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                try { cr.update(uri, pending, null, null); } catch (Exception ignore) {}
+            } else {
+                inserted = true;
+                ContentValues v = new ContentValues();
+                String name = String.format(Locale.US, "%06d.seg", idx);
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                v.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, folderRel + "/");
+                v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (uri == null) throw new IOException("无法创建分片文件 " + idx);
+            }
             try {
                 OutputStream os = cr.openOutputStream(uri);
                 if (os == null) throw new IOException("无法写入分片文件 " + idx);
@@ -385,8 +529,9 @@ public final class HlsDownloader {
                 existingRows.add(idx);
                 expected.put(idx, (long) data.length);
                 SegmentCacheMeta.recordSegment(ctx, folderRel, idx, data.length);
+                expectedStamp = SegmentCacheMeta.segmentsVersion(ctx, folderRel);
             } catch (Exception e) {
-                try { cr.delete(uri, null, null); } catch (Exception ignore) {}
+                if (inserted) try { cr.delete(uri, null, null); } catch (Exception ignore) {}
                 throw e instanceof IOException ? (IOException) e : new IOException(e.getMessage());
             }
         }
@@ -413,13 +558,16 @@ public final class HlsDownloader {
                 for (Uri u : querySegUris(true)) {
                     try { ctx.getContentResolver().delete(u, null, null); } catch (Exception ignore) {}
                 }
-                uris.clear();
+                if (dir != null) dir.delete();
             } else {
                 deleteFileDir(dir);
             }
+            uris.clear();
             existingRows.clear();
             expected.clear();
-            SegmentCacheMeta.clearSegments(ctx, folderRel);
+            expectedStamp = Long.MIN_VALUE;
+            SegmentCacheMeta.clearMeta(ctx, folderRel);
+            PlaylistMeta.delete(ctx, folderRel);
         }
     }
 
@@ -460,21 +608,22 @@ public final class HlsDownloader {
             final String fileName = finalBase + ext;
             final String relDir = normalizeDir(directory);
             final String folderRel = relDir + "/" + finalBase;
+            // 保存媒体播放列表，后续边下边播可直接启动本地代理，无需先联网
+            PlaylistMeta.save(ctx, folderRel, media);
 
             store = new SegStore(ctx, relDir, finalBase);
             // 以分片目录为 key 判断缓存签名，播放时缓存的分片可直接复用
             boolean same = SegmentCacheMeta.matches(ctx, folderRel, contentFp, urlSig,
                     M3u8Parser.stableUrl(url));
             if (!same) {
-                // 只重置完成记录、不删除分片文件，避免与正在进行的播放互相误删
+                // 标记用于记录内容归属，不清理完成记录；分片复用只看目录中是否已有完整文件
                 SegmentCacheMeta.write(ctx, folderRel, contentFp, urlSig);
             }
             store.ensureDir();
 
             final SegStore fs = store;
             final AtomicInteger done = new AtomicInteger(0);
-            int pre = 0;
-            if (same) pre = store.scanPresent();
+            int pre = store.scanPresent();
             done.set(pre);
             cb.onStage(pre > 0
                     ? "共 " + total + " 个分片，复用已有缓存 " + pre + " 个，剩余 "
@@ -492,7 +641,7 @@ public final class HlsDownloader {
             List<Future<?>> futures = new ArrayList<>();
             for (int i = 0; i < total; i++) {
                 final int idx = i;
-                if (fs.has(idx)) continue;
+                if (fs.hasInitial(idx)) continue;
                 futures.add(pool.submit(new Callable<Void>() {
                     @Override
                     public Void call() {
@@ -529,7 +678,8 @@ public final class HlsDownloader {
                                             throw e;
                                         }
                                         refreshDownloadMedia(refresher, segsRef, reqHeaders, net, cancel,
-                                                refreshLock, reloadCount, expectedReload, keyCache, mapCache);
+                                                refreshLock, reloadCount, expectedReload, keyCache, mapCache,
+                                                ctx, folderRel);
                                     }
                                 }
                                 throw last == null ? new IOException("分片下载失败") : last;
@@ -622,7 +772,8 @@ public final class HlsDownloader {
                                     }
                                     long expectedReload = reloadCount.get();
                                     refreshDownloadMedia(refresher, segsRef, reqHeaders, net, cancel,
-                                            refreshLock, reloadCount, expectedReload, keyCache, mapCache);
+                                            refreshLock, reloadCount, expectedReload, keyCache, mapCache,
+                                            ctx, folderRel);
                                 }
                             }
                             if (mapData == null) {
@@ -749,7 +900,8 @@ public final class HlsDownloader {
                                              AtomicBoolean cancel, Object lock,
                                              AtomicLong reloadCount, long expectedReload,
                                              ConcurrentHashMap<String, byte[]> keyCache,
-                                             ConcurrentHashMap<String, byte[]> mapCache)
+                                             ConcurrentHashMap<String, byte[]> mapCache,
+                                             Context ctx, String folderRel)
             throws IOException {
         synchronized (lock) {
             if (reloadCount.get() != expectedReload) return;
@@ -763,6 +915,7 @@ public final class HlsDownloader {
             keyCache.clear();
             mapCache.clear();
             segsRef.set(media.segments);
+            PlaylistMeta.save(ctx, folderRel, media);
             reloadCount.incrementAndGet();
         }
     }

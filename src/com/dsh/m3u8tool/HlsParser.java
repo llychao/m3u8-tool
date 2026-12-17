@@ -36,6 +36,8 @@ public final class HlsParser {
         public boolean fmp4 = false;
         public boolean unsupported = false;
         public String unsupportedReason;
+        public String playlistText;
+        public String playlistUrl;
     }
 
     public static boolean isMaster(String text) {
@@ -104,6 +106,8 @@ public final class HlsParser {
             m.unsupportedReason = "播放列表为空";
             return m;
         }
+        m.playlistText = text;
+        m.playlistUrl = baseUrl;
         String[] lines = text.split("\\r?\\n");
         long mediaSeq = 0;
         long index = 0;

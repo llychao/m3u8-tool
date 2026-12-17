@@ -10,7 +10,7 @@ APK="M3U8小工具.apk"
 echo "[1/6] 解析器纯 Java 单测"
 rm -rf build-test && mkdir -p build-test
 javac -source 8 -target 8 -encoding UTF-8 -d build-test \
-    src/com/dsh/m3u8tool/M3u8Parser.java src/com/dsh/m3u8tool/HlsParser.java src/com/dsh/m3u8tool/HttpUtil.java src/com/dsh/m3u8tool/PlayProgress.java src/com/dsh/m3u8tool/TaskDedupe.java tools/ParserTest.java
+    src/com/dsh/m3u8tool/M3u8Parser.java src/com/dsh/m3u8tool/HlsParser.java src/com/dsh/m3u8tool/HttpUtil.java src/com/dsh/m3u8tool/PlayProgress.java src/com/dsh/m3u8tool/TaskDedupe.java src/com/dsh/m3u8tool/PrefetchPlanner.java tools/ParserTest.java
 java -cp build-test ParserTest
 
 echo "[2/6] 清理旧产物"
@@ -28,7 +28,7 @@ echo "[5/6] 校验包名/版本/权限"
 BADGE=$($AAPT dump badging "$APK")
 echo "$BADGE" | head -1
 echo "$BADGE" | grep -q "package: name='com.dsh.m3u8tool'" || { echo "包名错误"; exit 1; }
-echo "$BADGE" | grep -q "versionCode='37'" || { echo "versionCode 错误"; exit 1; }
+echo "$BADGE" | grep -q "versionCode='47'" || { echo "versionCode 错误"; exit 1; }
 echo "$BADGE" | grep -q "uses-permission: name='android.permission.INTERNET'" || { echo "缺少 INTERNET 权限"; exit 1; }
 
 echo "[6/6] 关键源码/资源检查"
@@ -39,6 +39,9 @@ grep -q 'MediaMetadataRetriever' src/com/dsh/m3u8tool/PlayerActivity.java
 grep -q 'takeScreenshot' src/com/dsh/m3u8tool/PlayerActivity.java
 grep -q 'PixelCopy' src/com/dsh/m3u8tool/PlayerActivity.java
 grep -q 'MODE_SEEK' src/com/dsh/m3u8tool/PlayerActivity.java
+    grep -q 'PlaylistMeta' src/com/dsh/m3u8tool/PlaybackProxy.java
+    grep -q 'PlaylistMeta' src/com/dsh/m3u8tool/HlsDownloader.java
+    grep -q '关于 M3U8小工具' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'segmentLock' src/com/dsh/m3u8tool/HlsDownloader.java
 grep -q 'segmentLock' src/com/dsh/m3u8tool/PlaybackProxy.java
 grep -q 'leftBar' src/com/dsh/m3u8tool/PlayerActivity.java
@@ -70,6 +73,7 @@ grep -q 'contentLength' src/com/dsh/m3u8tool/HttpUtil.java
 grep -q 'class DownloadCenter' src/com/dsh/m3u8tool/DownloadCenter.java
 grep -q 'class CachedSeekBar' src/com/dsh/m3u8tool/CachedSeekBar.java
 grep -q 'getCachedRanges' src/com/dsh/m3u8tool/PlaybackProxy.java
+grep -q 'PrefetchPlanner' src/com/dsh/m3u8tool/PlaybackProxy.java
 grep -q 'startPlayerDownload' src/com/dsh/m3u8tool/PlayerActivity.java
 grep -q 'speedBtn' src/com/dsh/m3u8tool/PlayerActivity.java
 ! grep -q 'speedBar' src/com/dsh/m3u8tool/PlayerActivity.java
@@ -79,6 +83,7 @@ grep -q 'setForegroundActivity' src/com/dsh/m3u8tool/WebM3u8Refresh.java
 grep -q 'schedulePrefetch' src/com/dsh/m3u8tool/PlaybackProxy.java
 grep -q 'newFixedThreadPool(2)' src/com/dsh/m3u8tool/PlaybackProxy.java
 grep -q 'getCachedRanges' src/com/dsh/m3u8tool/PlaybackProxy.java
+grep -q 'PrefetchPlanner' src/com/dsh/m3u8tool/PlaybackProxy.java
 grep -q 'applyDownloadState' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'versionView' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'showTaskList' src/com/dsh/m3u8tool/MainActivity.java

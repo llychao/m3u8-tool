@@ -1,7 +1,11 @@
 package com.dsh.m3u8tool;
 
+import android.content.ContentResolver;
+import android.content.ContentUris;
 import android.content.Context;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.MediaStore;
 import android.os.ParcelFileDescriptor;
 
 import java.io.BufferedReader;
@@ -11,10 +15,12 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * 分片缓存元数据：记录某个分片目录对应哪一份播放列表（分片 URL / key / map 签名），
@@ -195,6 +201,15 @@ final class SegmentCacheMeta {
         } catch (Exception ignore) {}
     }
 
+    /** 删除某个缓存目录的完成记录和目录归属标记。 */
+    static void clearMeta(Context ctx, String folderRel) {
+        clearSegments(ctx, folderRel);
+        try {
+            File f = folderFile(ctx, folderRel);
+            if (f.exists()) f.delete();
+        } catch (Exception ignore) {}
+    }
+
     /**
      * 判断目录里现有的缓存是否就是这份分片列表。命中旧标记时会迁移成目录标记。
      * 目录标记存在且不同，说明同一目录已被另一个视频占用，必须清空。
@@ -246,9 +261,64 @@ final class SegmentCacheMeta {
         return false;
     }
 
-    /** 写入新标记；不匹配时只清完成记录，不删除分片文件，避免误删正在下载的数据。 */
+    /**
+     * 写入/更新标记。分片是否可复用以目录中实际完整写入的 .seg 文件为准，
+     * 不因标记变化清空完成记录，避免升级/清缓存后已下载分片被当成未缓存重新下载。
+     */
     static void write(Context ctx, String folderRel, String contentFp, String urlSig) {
-        clearSegments(ctx, folderRel);
         write(folderFile(ctx, folderRel), markerValue(contentFp, urlSig));
+    }
+
+    /**
+     * 清理同序号重复分片（MediaStore 自动改名产生的 `000001 (1).seg` 等）。
+     * 每组只保留一条：优先非 pending 且名为标准 `%06d.seg` 的行，其次任意非 pending 行，
+     * 再次 pending 标准名，最后其它行；删除失败不影响播放/下载继续复用。
+     */
+    static void dedupeSegments(Context ctx, String folderRel, Pattern pat) {
+        if (ctx == null || folderRel == null || pat == null) return;
+        ContentResolver cr = ctx.getContentResolver();
+        String[] proj = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.IS_PENDING};
+        String sel = MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+        String[] args = {folderRel + "/"};
+        Map<Integer, Long> keepId = new HashMap<Integer, Long>();
+        Map<Integer, Integer> keepPrio = new HashMap<Integer, Integer>();
+        List<Long> delIds = new ArrayList<Long>();
+        Cursor c = null;
+        try {
+            c = cr.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, proj, sel, args, null);
+            if (c != null) {
+                while (c.moveToNext()) {
+                    long id = c.getLong(0);
+                    String name = c.getString(1);
+                    int pending = c.getInt(2);
+                    if (name == null) continue;
+                    java.util.regex.Matcher m = pat.matcher(name);
+                    if (!m.matches()) continue;
+                    int idx;
+                    try { idx = Integer.parseInt(m.group(1)); } catch (Exception e) { continue; }
+                    boolean canonical = name.equals(String.format(Locale.US, "%06d.seg", idx));
+                    int prio = pending == 0 ? (canonical ? 3 : 2) : (canonical ? 1 : 0);
+                    Integer cur = keepPrio.get(idx);
+                    if (cur == null || prio > cur) {
+                        Long old = keepId.get(idx);
+                        if (old != null) delIds.add(old);
+                        keepId.put(idx, id);
+                        keepPrio.put(idx, prio);
+                    } else {
+                        delIds.add(id);
+                    }
+                }
+            }
+        } catch (Exception ignore) {
+        } finally {
+            if (c != null) try { c.close(); } catch (Exception ignore) {}
+        }
+        for (Long id : delIds) {
+            try {
+                cr.delete(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id),
+                        null, null);
+            } catch (Exception ignore) {}
+        }
     }
 }

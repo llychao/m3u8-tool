@@ -158,6 +158,7 @@ public class PlayerActivity extends Activity {
     private final ExecutorService previewExec = Executors.newSingleThreadExecutor();
     private final ExecutorService cacheExec = Executors.newSingleThreadExecutor();
     private volatile boolean cacheScanRunning = false;
+    private boolean allCacheToastShown = false;
     private DownloadCenter.Listener downloadListener;
     private boolean sawActiveDownload = false;
     private long lastHandledDownloadSeq = -1;
@@ -561,6 +562,19 @@ public class PlayerActivity extends Activity {
             public void run() {
                 final Map<String, String> hcopy = new HashMap<String, String>(headers);
                 PlaybackProxy pp = new PlaybackProxy(PlayerActivity.this, url, pageUrl, hcopy, cacheDir, cacheName);
+                pp.setCacheListener(new PlaybackProxy.CacheListener() {
+                    @Override
+                    public void onAllCached() {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (destroyed || isFinishing() || isDestroyed() || localMode || allCacheToastShown) return;
+                                allCacheToastShown = true;
+                                toast("已全部缓存完毕可以点击下载以保存完整视频");
+                            }
+                        });
+                    }
+                });
                 try {
                     pp.prepare();
                     if (isFinishing() || isDestroyed() || localMode) {

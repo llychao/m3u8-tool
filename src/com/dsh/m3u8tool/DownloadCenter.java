@@ -547,13 +547,15 @@ public final class DownloadCenter {
                 pauseRequested.remove(id);
             }
             restartRequested.remove(id);
-            if (pendingDeletes.remove(id) != null) {
+            Task deleted = pendingDeletes.remove(id);
+            if (deleted != null) {
                 seq++;
                 state = new Snapshot(seq, id, "deleted", false, false, true,
                         "", 0, 0, null, null, 0, null);
                 persistLocked();
                 notifyTasksOnMain();
                 notifyListeners();
+                cleanupTaskCache(deleted);
                 main.post(new Runnable() {
                     @Override public void run() { pump(); }
                 });
@@ -616,12 +618,29 @@ public final class DownloadCenter {
             }
             persistLocked();
         }
+        if (removedTask != null) cleanupTaskCache(removedTask);
         if (removedTask != null && findTaskState(id) == null) notifyListeners();
         if (notify) {
             notifyTasks();
             notifyListeners();
         }
         pump();
+    }
+
+    /** 任务被手动删除后清理分片缓存目录和分片文件，不触碰已合并的成片。 */
+    private void cleanupTaskCache(final Task t) {
+        if (app == null || t == null) return;
+        final Context ctx = app;
+        final String suggested = t.suggestedName;
+        final String filename = t.filename;
+        final String dir = t.directory;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    HlsDownloader.deletePartialCache(ctx, suggested, filename, dir);
+                } catch (Exception ignore) {}
+            }
+        }, "cleanup-task-cache").start();
     }
 
     private String findTaskState(long id) {
@@ -681,17 +700,22 @@ public final class DownloadCenter {
     }
 
     public void delete(long id) {
+        final Task removed;
+        final boolean activeTask;
         synchronized (lock) {
             Task t = findLocked(id);
             if (t == null) return;
             tasks.remove(t);
-            if (activeId == id) {
+            activeTask = activeId == id;
+            if (activeTask) {
                 pendingDeletes.put(id, t);
                 if (cancel != null) cancel.set(true);
             }
+            removed = activeTask ? null : t;
             persistLocked();
         }
         notifyTasks();
+        if (removed != null) cleanupTaskCache(removed);
     }
 
     // 兼容旧调用：取消当前正在运行的任务（等价于暂停）

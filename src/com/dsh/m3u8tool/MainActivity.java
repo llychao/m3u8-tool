@@ -13,6 +13,7 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -251,7 +252,7 @@ public class MainActivity extends Activity {
     }
 
     private void chooseLocal() {
-        final String[] items = {"选择单个视频 / m3u8 文件", "选择缓存文件夹（m3u8 + ts 分片）"};
+        final String[] items = {"选择单个视频 / m3u8 文件", "选择缓存文件夹(视频片段分片)"};
         new AlertDialog.Builder(this).setTitle("本地播放").setItems(items,
                 new DialogInterface.OnClickListener() {
                     @Override
@@ -1019,6 +1020,44 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tipsLp.topMargin = dp(20);
         root.addView(tipsBox, tipsLp);
+
+        LinearLayout aboutBox = new LinearLayout(this);
+        aboutBox.setOrientation(LinearLayout.VERTICAL);
+        aboutBox.setPadding(dp(14), dp(12), dp(14), dp(12));
+        aboutBox.setBackground(round(C_CARD, 14, C_BORDER));
+        TextView aboutTitle = tv("关于 M3U8小工具（Android）", 12.5f, C_TEXT, true);
+        aboutBox.addView(aboutTitle);
+        TextView aboutInfo = tv("版本 v" + (version == null ? "" : version)
+                + " · 包名 " + getPackageName(), 11.5f, C_DIM, false);
+        aboutInfo.setLineSpacing(dp(4), 1.0f);
+        aboutInfo.setPadding(0, dp(5), 0, dp(2));
+        aboutBox.addView(aboutInfo);
+        LinearLayout devRow = new LinearLayout(this);
+        devRow.setOrientation(LinearLayout.HORIZONTAL);
+        devRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView devLabel = tv("开发者 GitHub：", 11.5f, C_DIM, false);
+        devRow.addView(devLabel);
+        TextView aboutLink = tv("@llychao/m3u8-tool", 11.5f, 0xFF9DBBFF, false);
+        aboutLink.setPaintFlags(aboutLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        aboutLink.setPadding(dp(1), dp(3), dp(3), dp(3));
+        aboutLink.setClickable(true);
+        aboutLink.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://github.com/llychao/m3u8-tool")));
+                } catch (Exception e) {
+                    toast("无法打开浏览器");
+                }
+            }
+        });
+        devRow.addView(aboutLink);
+        aboutBox.addView(devRow);
+        LinearLayout.LayoutParams aboutLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        aboutLp.topMargin = dp(12);
+        aboutLp.bottomMargin = dp(6);
+        root.addView(aboutBox, aboutLp);
         return sv;
     }
 
@@ -1755,7 +1794,7 @@ public class MainActivity extends Activity {
             actions.setOrientation(LinearLayout.HORIZONTAL);
             actions.setGravity(Gravity.CENTER_VERTICAL);
             int actionIndex = 0;
-            Button play = mkBtn("边下边播", C_ACCENT);
+            Button play = mkBtn("播放", C_ACCENT);
             styleTaskActionButton(play);
             play.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {

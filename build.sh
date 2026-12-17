@@ -1,10 +1,10 @@
 #!/bin/bash
-# 构建 M3U8小工具 APK（无 Gradle，javac + d8 + aapt + apksigner）
+# 构建 M3U8小工具 APK（无 Gradle，javac + R8 裁剪混淆 + aapt + apksigner）
 set -e
 cd "$(dirname "$0")"
 SDK=${ANDROID_SDK:-/root/android-sdk}
 JAR=$SDK/p33/android-13/android.jar
-D8=$SDK/bt/android-14/lib/d8.jar
+R8_JAR=$SDK/bt/android-14/lib/d8.jar
 OUT=build
 APK="M3U8小工具.apk"
 rm -rf $OUT && mkdir -p $OUT/classes $OUT/dex $OUT/gen
@@ -16,7 +16,8 @@ R_JAVA=$(find $OUT/gen -name 'R.java')
 javac -source 8 -target 8 -bootclasspath "$JAR" -encoding UTF-8 -nowarn \
     -d $OUT/classes $SRC $R_JAVA
 
-java -cp "$D8" com.android.tools.r8.D8 --min-api 24 --lib "$JAR" \
+java -cp "$R8_JAR" com.android.tools.r8.R8 --release --min-api 24 --lib "$JAR" \
+    --pg-conf proguard-rules.pro --pg-map-output $OUT/mapping.txt \
     --output $OUT/dex $(find $OUT/classes -name '*.class')
 
 aapt package -f -M AndroidManifest.xml -S res -I "$JAR" -F $OUT/app-unsigned.apk

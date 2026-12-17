@@ -61,6 +61,14 @@ public final class PlaybackProxy {
     private ExecutorService handlers;
     private ExecutorService prefetch;
     private final ConcurrentHashMap<Integer, Boolean> prefetching = new ConcurrentHashMap<Integer, Boolean>();
+    private final Object prefetchWaitLock = new Object();
+    private final Object roundLock = new Object();
+    private PrefetchPlanner.Interval roundPlan;
+    private int roundPlanTotal = -1;
+    private int roundPlanPlay = -1;
+    private volatile int playIndex = 0;
+    private final java.util.concurrent.atomic.AtomicBoolean allCachedNotified = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile CacheListener cacheListener;
     private Thread acceptThread;
     private volatile boolean stopped = false;
     private int port;
@@ -97,6 +105,15 @@ public final class PlaybackProxy {
         return cacheFolderRel + "/";
     }
 
+    /** 全部分片已缓存时回调（后台线程调用，调用方自行切回 UI 线程）。 */
+    public interface CacheListener {
+        void onAllCached();
+    }
+
+    public void setCacheListener(CacheListener listener) {
+        this.cacheListener = listener;
+    }
+
     public static final class CacheRanges {
         public final List<long[]> ranges;
         public final long totalMs;
@@ -113,13 +130,7 @@ public final class PlaybackProxy {
         List<HlsParser.Segment> current = segs;
         SegCache c = cache;
         if (c == null || current == null || current.isEmpty()) return new CacheRanges(ranges, 0);
-        Map<Integer, Long> expected = c.expectedSnapshot();
-        if (expected.isEmpty()) {
-            long total = 0;
-            for (HlsParser.Segment s : current) total += Math.max(0, Math.round(s.duration * 1000));
-            return new CacheRanges(ranges, total);
-        }
-        Set<Integer> cached = c.cachedIndices(expected);
+        Set<Integer> cached = c.cachedIndices(null);
         long t = 0;
         boolean open = false;
         long start = 0;
@@ -143,7 +154,40 @@ public final class PlaybackProxy {
             }
         }
         if (open) ranges.add(new long[]{start, end});
+        if (cached.size() >= current.size()) {
+            boolean all = true;
+            for (int i = 0; i < current.size(); i++) {
+                if (!cached.contains(i)) { all = false; break; }
+            }
+            if (all) notifyAllCached();
+        }
         return new CacheRanges(ranges, t);
+    }
+
+    private void notifyAllCached() {
+        if (stopped || allCachedNotified.get()) return;
+        CacheListener l = cacheListener;
+        if (l == null) return;
+        if (allCachedNotified.compareAndSet(false, true)) {
+            try { l.onAllCached(); } catch (Exception ignore) {}
+        }
+    }
+
+    private void checkAllCached() {
+        if (stopped || allCachedNotified.get() || cache == null) return;
+        List<HlsParser.Segment> current = segs;
+        if (current == null || current.isEmpty()) return;
+        Set<Integer> cached;
+        try {
+            cached = cache.cachedIndices(null);
+        } catch (Exception e) {
+            return;
+        }
+        if (cached.size() < current.size()) return;
+        for (int i = 0; i < current.size(); i++) {
+            if (!cached.contains(i)) return;
+        }
+        notifyAllCached();
     }
 
     private static String normalizeDir(String directory) {
@@ -194,7 +238,9 @@ public final class PlaybackProxy {
 
     /** 拉取并解析播放列表、写入缓存标记、启动本地 HTTP 服务。需在后台线程调用。 */
     public void prepare() throws IOException {
-        HlsParser.Media media = loadMediaWithRefresh();
+        // 优先使用下载器已保存的播放列表元数据，直接启动本地代理；只有不存在时才联网获取
+        HlsParser.Media media = PlaylistMeta.load(ctx, cacheFolderRel);
+        if (media == null) media = loadMediaWithRefresh();
         this.segs = media.segments;
         this.cache = new SegCache(ctx, relDir, baseName);
 
@@ -211,6 +257,7 @@ public final class PlaybackProxy {
                 // 缓存不可用时仍允许直接播放
             }
         }
+        PlaylistMeta.save(ctx, cacheFolderRel, media);
         try {
             cache.ensureDir();
         } catch (Exception ignore) {}
@@ -218,7 +265,31 @@ public final class PlaybackProxy {
         server = new ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"));
         port = server.getLocalPort();
         handlers = Executors.newCachedThreadPool();
-        prefetch = Executors.newFixedThreadPool(2);
+        // 4 个预取线程：2 个近端按播放位置向后顺序领取；2 个远端按
+        // [当前播放后的第一个未缓存片, 下一个未缓存片] 的四分之一位置领取。
+        // 全部线程共享 prefetching 原子抢占，遇到已缓存/正在下载的会自动跳过。
+        prefetch = Executors.newFixedThreadPool(4);
+        for (int w = 0; w < 2; w++) {
+            try {
+                prefetch.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        runNearPrefetch();
+                    }
+                });
+            } catch (Exception ignore) {}
+        }
+        for (int w = 0; w < 2; w++) {
+            try {
+                prefetch.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        runIntervalPrefetch();
+                    }
+                });
+            } catch (Exception ignore) {}
+        }
+        checkAllCached();
         acceptThread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -329,6 +400,7 @@ public final class PlaybackProxy {
                         throw new IOException("视频播放列表已变化，请重新进入播放");
                     }
                     segs = media.segments;
+                    PlaylistMeta.save(ctx, cacheFolderRel, media);
                     keyCache.clear();
                     mapCache.clear();
                     return;
@@ -507,12 +579,16 @@ public final class PlaybackProxy {
     }
 
     private byte[] loadSegment(int i, boolean allowPrefetch) throws IOException {
+        if (allowPrefetch) {
+            playIndex = i;
+            wakePrefetch();
+        }
         Object lock = SegmentCacheMeta.segmentLock(cacheFolderRel, i);
         synchronized (lock) {
             try {
                 if (cache.has(i)) {
                     byte[] cached = readAll(cache.open(i));
-                    if (allowPrefetch) schedulePrefetch(i);
+                    if (allowPrefetch) wakePrefetch();
                     return cached;
                 }
             } catch (Exception ignore) {}
@@ -535,7 +611,7 @@ public final class PlaybackProxy {
                     try {
                         cache.put(i, data);
                     } catch (Exception ignore) {}
-                    if (allowPrefetch) schedulePrefetch(i);
+                    wakePrefetch();
                     return data;
                 } catch (IOException e) {
                     last = e;
@@ -549,29 +625,204 @@ public final class PlaybackProxy {
         }
     }
 
-    /** 当前分片取到后，后台并行预取后面几片，减少顺序加载的等待。 */
-    private void schedulePrefetch(final int current) {
-        if (stopped || prefetch == null) return;
-        final int end = Math.min(segs.size(), current + 5);
-        for (int k = current + 1; k < end; k++) {
-            final int idx = k;
-            if (prefetching.putIfAbsent(idx, Boolean.TRUE) != null) continue;
-            try {
-                prefetch.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            if (!stopped && !cache.has(idx)) loadSegment(idx, false);
-                        } catch (Exception ignore) {
-                        } finally {
-                            prefetching.remove(idx);
-                        }
-                    }
-                });
-            } catch (Exception e) {
-                prefetching.remove(idx);
+    private Set<Integer> cachedSnapshot(SegCache c) {
+        try {
+            return c == null ? null : c.cachedIndices(null);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean[] toBool(int total, Set<Integer> cached) {
+        boolean[] b = new boolean[total];
+        if (cached != null) {
+            for (Integer v : cached) {
+                if (v != null && v >= 0 && v < total) b[v] = true;
             }
         }
+        return b;
+    }
+
+    private boolean allCached(int total, Set<Integer> cached) {
+        if (cached == null) return false;
+        for (int i = 0; i < total; i++) if (!cached.contains(i)) return false;
+        return true;
+    }
+
+    /** 从 [from,to] 顺序找第一个未缓存且未被预取领取的索引；领不到返回 -1。 */
+    private int claimRange(int from, int to, Set<Integer> cached) {
+        if (from < 0) from = 0;
+        if (to >= segs.size()) to = segs.size() - 1;
+        for (int i = from; i <= to; i++) {
+            if (cached != null && cached.contains(i)) continue;
+            if (prefetching.putIfAbsent(i, Boolean.TRUE) == null) return i;
+        }
+        return -1;
+    }
+
+    private int claimNear(int total, Set<Integer> cached) {
+        int p = playIndex;
+        if (p < 0 || p >= total) p = 0;
+        for (int off = 1; off < total; off++) {
+            int idx = (p + off) % total;
+            if (cached != null && cached.contains(idx)) continue;
+            if (prefetching.putIfAbsent(idx, Boolean.TRUE) == null) return idx;
+        }
+        return -1;
+    }
+
+    private boolean prefetchOne(int idx) {
+        try {
+            if (cache != null && !cache.has(idx)) loadSegment(idx, false);
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            prefetching.remove(idx);
+            wakePrefetch();
+        }
+    }
+
+    private void wakePrefetch() {
+        synchronized (prefetchWaitLock) {
+            prefetchWaitLock.notifyAll();
+        }
+    }
+
+    private void awaitPrefetch(long ms) {
+        synchronized (prefetchWaitLock) {
+            try {
+                prefetchWaitLock.wait(ms);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /**
+     * 近端 2 个线程：从当前播放分片之后顺序领取，优先覆盖紧接着的 5 片；
+     * 已缓存/已在预取中的会跳过并继续向后，绕回前面，直到全部分片缓存完成。
+     */
+    private void runNearPrefetch() {
+        while (!stopped && !Thread.currentThread().isInterrupted()) {
+            try {
+                List<HlsParser.Segment> current = segs;
+                SegCache c = cache;
+                if (c == null || current == null || current.isEmpty()) {
+                    awaitPrefetch(500);
+                    continue;
+                }
+                int total = current.size();
+                Set<Integer> cached = cachedSnapshot(c);
+                if (cached == null) {
+                    awaitPrefetch(500);
+                    continue;
+                }
+                if (allCached(total, cached)) {
+                    checkAllCached();
+                    return;
+                }
+                PrefetchPlanner.Interval iv = getRoundPlan(total, cached);
+                if (iv == null) {
+                    checkAllCached();
+                    awaitPrefetch(300);
+                    continue;
+                }
+                int idx = claimRange(iv.start, iv.far, cached);
+                if (idx < 0) {
+                    awaitPrefetch(250);
+                    continue;
+                }
+                boolean ok = prefetchOne(idx);
+                if (!ok) {
+                    try { Thread.sleep(800); } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            } catch (Throwable t) {
+                awaitPrefetch(500);
+            }
+        }
+    }
+
+    private boolean rangeFullyCached(int from, int to, Set<Integer> cached) {
+        if (cached == null) return false;
+        for (int i = from; i <= to; i++) if (!cached.contains(i)) return false;
+        return true;
+    }
+
+    /**
+     * 共享当前轮次区间 [s, f]（s=第一个未缓存分片，f=s+连续未缓存段长度/4）。
+     * 只有该区间全部缓存、播放位置/分片数变化时才重新计算下一轮。
+     */
+    private PrefetchPlanner.Interval getRoundPlan(int total, Set<Integer> cached) {
+        synchronized (roundLock) {
+            int p = playIndex;
+            if (roundPlan != null && roundPlanTotal == total && roundPlanPlay == p
+                    && !rangeFullyCached(roundPlan.start, roundPlan.far, cached)) {
+                return roundPlan;
+            }
+            boolean[] flags = toBool(total, cached);
+            roundPlan = PrefetchPlanner.plan(p, total, flags);
+            roundPlanTotal = total;
+            roundPlanPlay = p;
+            return roundPlan;
+        }
+    }
+
+    /** 远端 2 个线程：每轮从四分之一位置 f 向 s 方向领取，和近端在区间内原子抢占。 */
+    private void runIntervalPrefetch() {
+        while (!stopped && !Thread.currentThread().isInterrupted()) {
+            try {
+                List<HlsParser.Segment> current = segs;
+                SegCache c = cache;
+                if (c == null || current == null || current.isEmpty()) {
+                    awaitPrefetch(500);
+                    continue;
+                }
+                int total = current.size();
+                Set<Integer> cached = cachedSnapshot(c);
+                if (cached == null) {
+                    awaitPrefetch(500);
+                    continue;
+                }
+                if (allCached(total, cached)) {
+                    checkAllCached();
+                    return;
+                }
+                PrefetchPlanner.Interval iv = getRoundPlan(total, cached);
+                if (iv == null) {
+                    checkAllCached();
+                    awaitPrefetch(300);
+                    continue;
+                }
+                int idx = claimRangeBackward(iv.far, iv.start, cached);
+                if (idx < 0) {
+                    awaitPrefetch(250);
+                    continue;
+                }
+                boolean ok = prefetchOne(idx);
+                if (!ok) {
+                    try { Thread.sleep(800); } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            } catch (Throwable t) {
+                awaitPrefetch(500);
+            }
+        }
+    }
+
+    private int claimRangeBackward(int from, int to, Set<Integer> cached) {
+        if (to < 0) to = 0;
+        if (from >= segs.size()) from = segs.size() - 1;
+        for (int i = from; i >= to; i--) {
+            if (cached != null && cached.contains(i)) continue;
+            if (prefetching.putIfAbsent(i, Boolean.TRUE) == null) return i;
+        }
+        return -1;
     }
 
     private byte[] loadMap(int i) throws IOException {
@@ -684,6 +935,7 @@ public final class PlaybackProxy {
             this.media = Build.VERSION.SDK_INT >= 29;
             this.folderRel = relDir + "/" + baseName;
             this.dir = media ? null : new File(Environment.getExternalStorageDirectory(), folderRel);
+            if (media) SegmentCacheMeta.dedupeSegments(ctx, folderRel, segPattern);
         }
 
         void ensureDir() throws IOException {
@@ -774,15 +1026,11 @@ public final class PlaybackProxy {
             return out;
         }
 
-        /** 只返回已完整写入（IS_PENDING=0）且字节数与完成记录一致的分片。 */
+        /** 查询目录中该序号已完整写入（IS_PENDING=0、大小>0）的分片，不依赖可能丢失的完成记录。 */
         private Uri findVerifiedUri(int idx) {
             if (!media) return null;
-            Map<Integer, Long> expected = expected();
-            if (!expected.containsKey(idx)) return null;
-            Uri hit = verifiedUris.get(idx);
-            if (hit != null) return hit;
             ContentResolver cr = ctx.getContentResolver();
-            String[] proj = {MediaStore.MediaColumns._ID};
+            String[] proj = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME};
             String sel = MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
                     + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? AND "
                     + MediaStore.MediaColumns.IS_PENDING + "=0";
@@ -791,15 +1039,59 @@ public final class PlaybackProxy {
             try {
                 c = cr.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, proj, sel, args, null);
                 if (c != null) {
+                    Uri canonical = null;
+                    Uri fallback = null;
+                    String canonicalName = String.format(Locale.US, "%06d.seg", idx);
                     while (c.moveToNext()) {
                         long id = c.getLong(0);
+                        String name = c.getString(1);
+                        if (name == null) continue;
+                        Matcher m = segPattern.matcher(name);
+                        if (!m.matches() || Integer.parseInt(m.group(1)) != idx) continue;
                         Uri u = android.content.ContentUris.withAppendedId(
                                 MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
-                        long size = SegmentCacheMeta.mediaSize(ctx, u);
-                        if (!SegmentCacheMeta.segmentComplete(expected, idx, size)) continue;
-                        verifiedUris.put(idx, u);
-                        return u;
+                        if (SegmentCacheMeta.mediaSize(ctx, u) <= 0) continue;
+                        if (name.equals(canonicalName)) canonical = u;
+                        else if (fallback == null) fallback = u;
                     }
+                    Uri hit = canonical != null ? canonical : fallback;
+                    if (hit != null) verifiedUris.put(idx, hit);
+                    return hit;
+                }
+            } catch (Exception ignore) {
+            } finally {
+                if (c != null) try { c.close(); } catch (Exception ignore) {}
+            }
+            return null;
+        }
+
+        /** 查询同序号任意一行（含 pending 残留），用于原地覆盖而不是删除重建。 */
+        private Uri findAnyRow(int idx) {
+            if (!media) return null;
+            ContentResolver cr = ctx.getContentResolver();
+            String[] proj = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME};
+            String sel = MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
+                    + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?";
+            String[] args = {folderRel + "/", String.format(Locale.US, "%06d", idx) + "%"};
+            Cursor c = null;
+            try {
+                c = cr.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, proj, sel, args, null);
+                if (c != null) {
+                    Uri canonical = null;
+                    Uri fallback = null;
+                    String canonicalName = String.format(Locale.US, "%06d.seg", idx);
+                    while (c.moveToNext()) {
+                        long id = c.getLong(0);
+                        String name = c.getString(1);
+                        if (name == null) continue;
+                        Matcher m = segPattern.matcher(name);
+                        if (!m.matches() || Integer.parseInt(m.group(1)) != idx) continue;
+                        Uri u = android.content.ContentUris.withAppendedId(
+                                MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
+                        if (name.equals(canonicalName)) canonical = u;
+                        else if (fallback == null) fallback = u;
+                    }
+                    return canonical != null ? canonical : fallback;
                 }
             } catch (Exception ignore) {
             } finally {
@@ -811,14 +1103,12 @@ public final class PlaybackProxy {
         boolean has(int idx) {
             if (media) return findVerifiedUri(idx) != null;
             File f = new File(dir, String.format(Locale.US, "%06d.seg", idx));
-            if (!f.isFile()) return false;
-            return SegmentCacheMeta.segmentComplete(expected(), idx, f.length());
+            return f.isFile() && f.length() > 0;
         }
 
-        /** 一次查询返回所有已完整缓存的分片索引（进度条展示用，按 SIZE 列快速判断）。 */
+        /** 一次查询返回所有已完整缓存的分片索引（进度条展示用），复用不依赖完成记录。 */
         Set<Integer> cachedIndices(Map<Integer, Long> expected) {
             Set<Integer> out = new HashSet<Integer>();
-            if (expected == null || expected.isEmpty()) return out;
             if (!media) {
                 File[] fs = dir.listFiles();
                 if (fs == null) return out;
@@ -826,12 +1116,8 @@ public final class PlaybackProxy {
                     Matcher m = segPattern.matcher(f.getName());
                     if (!m.matches()) continue;
                     int idx;
-                    try {
-                        idx = Integer.parseInt(m.group(1));
-                    } catch (Exception e) {
-                        continue;
-                    }
-                    if (SegmentCacheMeta.segmentComplete(expected, idx, f.length())) out.add(idx);
+                    try { idx = Integer.parseInt(m.group(1)); } catch (Exception e) { continue; }
+                    if (f.length() > 0) out.add(idx);
                 }
                 return out;
             }
@@ -846,16 +1132,13 @@ public final class PlaybackProxy {
                 if (c != null) {
                     while (c.moveToNext()) {
                         String name = c.getString(0);
-                        if (name == null) continue;
+                        long size = c.getLong(1);
+                        if (name == null || size <= 0) continue;
                         Matcher m = segPattern.matcher(name);
                         if (!m.matches()) continue;
                         int idx;
-                        try {
-                            idx = Integer.parseInt(m.group(1));
-                        } catch (Exception e) {
-                            continue;
-                        }
-                        if (SegmentCacheMeta.segmentComplete(expected, idx, c.getLong(1))) out.add(idx);
+                        try { idx = Integer.parseInt(m.group(1)); } catch (Exception e) { continue; }
+                        out.add(idx);
                     }
                 }
             } catch (Exception ignore) {
@@ -874,7 +1157,7 @@ public final class PlaybackProxy {
                 return in;
             }
             File f = new File(dir, String.format(Locale.US, "%06d.seg", idx));
-            if (!f.exists() || !has(idx)) throw new IOException("分片缓存不存在或不完整 " + (idx + 1));
+            if (!f.isFile() || f.length() <= 0) throw new IOException("分片缓存不存在 " + (idx + 1));
             return new FileInputStream(f);
         }
 
@@ -907,19 +1190,23 @@ public final class PlaybackProxy {
                 return;
             }
             ContentResolver cr = ctx.getContentResolver();
-            // 清理同名旧条目/失败残留，避免 MediaStore 自动改名导致读取错文件
-            for (Uri old : queryRows(idx)) {
-                try {
-                    cr.delete(old, null, null);
-                } catch (Exception ignore) {}
+            // 有同序号行就原地覆盖（含崩溃残留的 pending 行），不删除重建，避免自动改名 (1)
+            Uri uri = findAnyRow(idx);
+            boolean inserted = false;
+            if (uri != null) {
+                ContentValues pending = new ContentValues();
+                pending.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                try { cr.update(uri, pending, null, null); } catch (Exception ignore) {}
+            } else {
+                inserted = true;
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                v.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, folderRel + "/");
+                v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (uri == null) throw new IOException("无法创建分片缓存 " + (idx + 1));
             }
-            ContentValues v = new ContentValues();
-            v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-            v.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH, folderRel + "/");
-            v.put(MediaStore.MediaColumns.IS_PENDING, 1);
-            Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-            if (uri == null) throw new IOException("无法创建分片缓存 " + (idx + 1));
             try {
                 OutputStream os = cr.openOutputStream(uri);
                 if (os == null) throw new IOException("无法写入分片缓存 " + (idx + 1));
@@ -936,9 +1223,7 @@ public final class PlaybackProxy {
                 verifiedUris.put(idx, uri);
                 expectedCache = null;
             } catch (Exception e) {
-                try {
-                    cr.delete(uri, null, null);
-                } catch (Exception ignore) {}
+                if (inserted) try { cr.delete(uri, null, null); } catch (Exception ignore) {}
                 throw e instanceof IOException ? (IOException) e : new IOException(e.getMessage());
             }
         }
