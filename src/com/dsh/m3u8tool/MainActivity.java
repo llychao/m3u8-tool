@@ -803,7 +803,8 @@ public class MainActivity extends Activity {
         urlRow.setOrientation(LinearLayout.HORIZONTAL);
         urlRow.setPadding(0, dp(8), 0, 0);
         input = new EditText(this);
-        input.setHint("粘贴视频页面链接，或直接填 .m3u8 地址");
+        input.setHint("粘贴链接或 .m3u8 地址");
+        input.setEllipsize(TextUtils.TruncateAt.END);
         input.setHintTextColor(0xFF6B7280);
         input.setTextColor(C_TEXT);
         input.setTextSize(14);
