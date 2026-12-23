@@ -9,8 +9,9 @@
 
 ## 效果
 
+| 解析 | 任务列表 | 播放 |
 | --- | --- | --- |
-|  ![parse](img/parse.jpg)   | ![task](img/task.jpg)   | ![task](img/play2.jpg)   | 
+| ![解析](img/parse.jpg) | ![任务列表](img/task.jpg) | ![播放](img/play2.jpg) |
 
 ## 功能
 
