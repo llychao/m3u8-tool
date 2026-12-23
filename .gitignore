@@ -4,5 +4,3 @@ build-test/
 *.idsig
 debug.keystore
 *.log
-
-img/
