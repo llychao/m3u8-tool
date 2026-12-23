@@ -7,6 +7,10 @@
 
 [去下载](https://github.com/llychao/m3u8-tool/releases)  `☞安装包大小仅100k`
 
+## 效果
+
+| --- | --- | --- |
+|  ![parse](img/parse.jpg)   | ![task](img/task.jpg)   | ![task](img/play2.jpg)   | 
 
 ## 功能
 
