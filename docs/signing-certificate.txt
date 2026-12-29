@@ -1,0 +1,2 @@
+m3u8tool, Dec 29, 2026, PrivateKeyEntry, 
+Certificate fingerprint (SHA-256): 06:99:50:15:AD:D4:9D:9D:9F:F5:F0:07:7E:6E:96:45:C9:EF:74:C0:CF:AF:FC:4D:53:6B:30:2B:2D:1A:C6:9D

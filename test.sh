@@ -2,7 +2,10 @@
 # M3U8小工具 交付前冒烟测试：解析器单测 + 构建 + APK 完整性 + 关键代码检查
 set -e
 cd "$(dirname "$0")"
-SDK=${ANDROID_SDK:-/root/android-sdk}
+SDK=${ANDROID_SDK:-${ANDROID_HOME:-/root/android-sdk}}
+if [ -d "$SDK/build-tools/34.0.0" ]; then
+  export PATH="$SDK/build-tools/34.0.0:$PATH"
+fi
 AAPT=$SDK/p33/aapt
 [ -x "$AAPT" ] || AAPT=aapt
 APK="M3U8小工具.apk"
@@ -17,8 +20,8 @@ echo "[2/6] 清理旧产物"
 rm -f "$APK" "$APK.idsig" ../M3U8小工具.apk
 
 echo "[3/6] 构建 APK"
-bash build.sh >/tmp/m3u8tool-build.log 2>&1 || { cat /tmp/m3u8tool-build.log; exit 1; }
-tail -1 /tmp/m3u8tool-build.log
+bash build.sh >build-test/build.log 2>&1 || { cat build-test/build.log; exit 1; }
+tail -1 build-test/build.log
 
 echo "[4/6] 校验 APK 文件与签名"
 [ -s "$APK" ] || { echo "APK 缺失或为空"; exit 1; }
@@ -28,7 +31,7 @@ echo "[5/6] 校验包名/版本/权限"
 BADGE=$($AAPT dump badging "$APK")
 echo "$BADGE" | head -1
 echo "$BADGE" | grep -q "package: name='com.dsh.m3u8tool'" || { echo "包名错误"; exit 1; }
-echo "$BADGE" | grep -q "versionCode='47'" || { echo "versionCode 错误"; exit 1; }
+echo "$BADGE" | grep -q "versionCode='50'" || { echo "versionCode 错误"; exit 1; }
 echo "$BADGE" | grep -q "uses-permission: name='android.permission.INTERNET'" || { echo "缺少 INTERNET 权限"; exit 1; }
 
 echo "[6/6] 关键源码/资源检查"
@@ -80,8 +83,8 @@ grep -q 'speedBtn' src/com/dsh/m3u8tool/PlayerActivity.java
 ! grep -q 'speedHint' src/com/dsh/m3u8tool/PlayerActivity.java
 grep -q 'loadNearby' src/com/dsh/m3u8tool/M3u8Refresher.java
 grep -q 'setForegroundActivity' src/com/dsh/m3u8tool/WebM3u8Refresh.java
-grep -q 'schedulePrefetch' src/com/dsh/m3u8tool/PlaybackProxy.java
-grep -q 'newFixedThreadPool(2)' src/com/dsh/m3u8tool/PlaybackProxy.java
+grep -q 'prefetchOne' src/com/dsh/m3u8tool/PlaybackProxy.java
+grep -q 'newFixedThreadPool(4)' src/com/dsh/m3u8tool/PlaybackProxy.java
 grep -q 'getCachedRanges' src/com/dsh/m3u8tool/PlaybackProxy.java
 grep -q 'PrefetchPlanner' src/com/dsh/m3u8tool/PlaybackProxy.java
 grep -q 'applyDownloadState' src/com/dsh/m3u8tool/MainActivity.java
@@ -107,7 +110,7 @@ grep -q 'hqScreenshot' src/com/dsh/m3u8tool/PlayerActivity.java
 grep -q 'hqShotBtn' src/com/dsh/m3u8tool/PlayerActivity.java
 grep -q 'startTask' src/com/dsh/m3u8tool/DownloadCenter.java
 grep -q 'setConcurrency' src/com/dsh/m3u8tool/DownloadCenter.java
-! grep -q 'deletePartialCache' src/com/dsh/m3u8tool/DownloadCenter.java
+grep -q 'deletePartialCache' src/com/dsh/m3u8tool/DownloadCenter.java
 grep -q 'showTaskConcurrencyDialog' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'notifyTasksNow' src/com/dsh/m3u8tool/DownloadCenter.java
 grep -q 'applyTaskProgressOnly' src/com/dsh/m3u8tool/MainActivity.java
