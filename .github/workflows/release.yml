@@ -3,12 +3,21 @@ name: Build and release APK
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing version tag to release (for retry after setup)'
+        required: true
+        type: string
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -16,11 +25,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
       - name: Install Android build tools
         run: |
           sdkmanager 'platforms;android-33' 'build-tools;34.0.0'
@@ -33,7 +47,7 @@ jobs:
           root = ET.parse('AndroidManifest.xml').getroot()
           ns = '{http://schemas.android.com/apk/res/android}'
           version, code = root.get(ns + 'versionName'), root.get(ns + 'versionCode')
-          assert os.environ['GITHUB_REF_NAME'] == 'v' + version, 'Tag must match versionName'
+          assert os.environ['RELEASE_TAG'] == 'v' + version, 'Tag must match versionName'
           assert "versionCode='" + code + "'" in open('test.sh').read(), 'Update test.sh version assertion'
           assert re.fullmatch(r'\d+\.\d+(?:\.\d+)?', version), 'Invalid version'
           PY
@@ -52,13 +66,13 @@ jobs:
           test -n "$expected" && test "$actual" = "$expected" || { echo 'Signing certificate changed. Refusing to publish.'; exit 1; }
       - name: Prepare release assets
         run: |
-          cp 'M3U8小工具.apk' "M3U8Tool-${GITHUB_REF_NAME}.apk"
-          sha256sum "M3U8Tool-${GITHUB_REF_NAME}.apk" > SHA256SUMS
-          apksigner verify --print-certs "M3U8Tool-${GITHUB_REF_NAME}.apk" > signing-certificate.txt
+          cp 'M3U8小工具.apk' "M3U8Tool-${RELEASE_TAG}.apk"
+          sha256sum "M3U8Tool-${RELEASE_TAG}.apk" > SHA256SUMS
+          apksigner verify --print-certs "M3U8Tool-${RELEASE_TAG}.apk" > signing-certificate.txt
       - name: Keep mapping and signing certificate
         uses: actions/upload-artifact@v4
         with:
-          name: build-${{ github.ref_name }}
+          name: build-${{ env.RELEASE_TAG }}
           path: |
             build/mapping.txt
             signing-certificate.txt
@@ -67,8 +81,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "M3U8Tool-${GITHUB_REF_NAME}.apk" SHA256SUMS \
-            --verify-tag --title "M3U8小工具 ${GITHUB_REF_NAME}" --generate-notes
+          gh release create "$RELEASE_TAG" "M3U8Tool-${RELEASE_TAG}.apk" SHA256SUMS \
+            --verify-tag --title "M3U8小工具 ${RELEASE_TAG}" --generate-notes
       - name: Remove signing key
         if: always()
         run: rm -f debug.keystore
