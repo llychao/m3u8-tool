@@ -743,6 +743,14 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    private Button mkHomeBtn(String text, int bg) {
+        Button b = mkBtn(text, bg);
+        int height = dp(32 * 1.15f);
+        b.setMinHeight(height);
+        b.setMinimumHeight(height);
+        return b;
+    }
+
     private EditText mkEdit(String hint, String value) {
         EditText e = new EditText(this);
         e.setHint(hint);
@@ -759,13 +767,13 @@ public class MainActivity extends Activity {
     private View buildUi() {
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
-        sv.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF14223A, C_BG, 0xFF171132}));
+        sv.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{C_BG, C_BG, 0xFF171132}));
         sv.setClipToPadding(false);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int p = dp(16);
-        root.setPadding(p, dp(12), p, dp(18));
+        root.setPadding(p, dp(6), p, dp(18));
         sv.addView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -837,7 +845,7 @@ public class MainActivity extends Activity {
             }
         });
         urlRow.addView(input, new LinearLayout.LayoutParams(0, UiTheme.controlHeight(this, 36, 14), 1f));
-        Button clearBtn = mkBtn("✕", C_BTN);
+        Button clearBtn = mkHomeBtn("✕", C_BTN);
         clearBtn.setTextSize(15);
         clearBtn.setContentDescription("清空链接");
         clearBtn.setPadding(0, dp(4), 0, dp(4));
@@ -851,7 +859,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.leftMargin = dp(6);
         urlRow.addView(clearBtn, clp);
-        pasteBtn = mkBtn("粘贴", C_BTN);
+        pasteBtn = mkHomeBtn("粘贴", C_BTN);
         pasteBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -863,10 +871,10 @@ public class MainActivity extends Activity {
         urlRow.addView(pasteBtn, plp);
         sourceCard.addView(urlRow);
 
-        parseBtn = mkBtn("解析 M3U8", C_ACCENT);
+        parseBtn = mkHomeBtn("解析 M3U8", C_ACCENT);
         parseBtn.setTextColor(Color.WHITE);
-        parseBtn.setMinHeight(dp(36));
-        parseBtn.setMinimumHeight(dp(36));
+        parseBtn.setMinHeight(dp(36 * 1.15f));
+        parseBtn.setMinimumHeight(dp(36 * 1.15f));
         parseBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -880,7 +888,7 @@ public class MainActivity extends Activity {
 
         LinearLayout quickRow = new LinearLayout(this);
         quickRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button localBtn = mkBtn("本地播放", C_BTN);
+        Button localBtn = mkHomeBtn("本地播放", C_BTN);
         localBtn.setTextSize(13);
         localBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -889,7 +897,7 @@ public class MainActivity extends Activity {
             }
         });
         quickRow.addView(localBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        tasksBtn = mkBtn("下载任务", C_BTN);
+        tasksBtn = mkHomeBtn("下载任务", C_BTN);
         tasksBtn.setTextSize(13);
         tasksBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -928,9 +936,9 @@ public class MainActivity extends Activity {
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        copyBtn = mkBtn("复制", C_BTN);
-        playBtn = mkBtn("在线播放", C_BTN);
-        downloadBtn = mkBtn("一键下载", C_ACCENT);
+        copyBtn = mkHomeBtn("复制", C_BTN);
+        playBtn = mkHomeBtn("在线播放", C_BTN);
+        downloadBtn = mkHomeBtn("一键下载", C_ACCENT);
         downloadBtn.setTextColor(Color.WHITE);
         copyBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -981,7 +989,7 @@ public class MainActivity extends Activity {
         concRow.addView(concLabel, new LinearLayout.LayoutParams(dp(38), ViewGroup.LayoutParams.WRAP_CONTENT));
         for (int i = 0; i < CONC_OPTIONS.length; i++) {
             final int value = CONC_OPTIONS[i];
-            Button b = mkBtn(String.valueOf(value), C_BTN);
+            Button b = mkHomeBtn(String.valueOf(value), C_BTN);
             b.setTextSize(12);
             b.setPadding(0, dp(4), 0, dp(4));
             b.setOnClickListener(new View.OnClickListener() {
@@ -1706,6 +1714,7 @@ public class MainActivity extends Activity {
         close.setTextSize(14);
         close.setContentDescription("关闭弹窗");
         close.setPadding(0, dp(4), 0, dp(4));
+        reduceTaskButtonSpacing(close);
         header.addView(close, new LinearLayout.LayoutParams(dp(32), ViewGroup.LayoutParams.WRAP_CONTENT));
         panel.addView(header);
 
@@ -1713,10 +1722,11 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setFillViewport(true);
         scroll.addView(box, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(160));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         scrollLp.topMargin = dp(12);
         panel.addView(scroll, scrollLp);
 
@@ -1724,7 +1734,8 @@ public class MainActivity extends Activity {
         taskScroll = scroll;
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(panel);
+        dialog.setContentView(panel, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         taskDialog = dialog;
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override public void onDismiss(DialogInterface d) {
@@ -1745,7 +1756,8 @@ public class MainActivity extends Activity {
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.92f);
-            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+            int height = Math.round(getResources().getDisplayMetrics().heightPixels * 0.5f);
+            w.setLayout(width, height);
         }
         refreshTaskList();
     }
@@ -1755,6 +1767,7 @@ public class MainActivity extends Activity {
         List<DownloadCenter.TaskInfo> list = DownloadCenter.get().getTasks();
         if (!list.isEmpty() && applyTaskProgressOnly(list)) return;
         taskListBox.removeAllViews();
+        taskListBox.setGravity(list.isEmpty() ? Gravity.CENTER_VERTICAL : Gravity.TOP);
         taskRows.clear();
         if (list.isEmpty()) {
             TextView empty = tv("暂无下载任务\n解析视频后点击「一键下载」即可创建", 13, C_SUB, false);
@@ -1763,7 +1776,6 @@ public class MainActivity extends Activity {
             taskListBox.addView(empty, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             empty.setPadding(0, dp(18), 0, dp(18));
-            sizeTaskList();
             return;
         }
         for (final DownloadCenter.TaskInfo t : list) {
@@ -1884,17 +1896,6 @@ public class MainActivity extends Activity {
             }
             taskRows.put(t.id, row);
         }
-        sizeTaskList();
-    }
-
-    private void sizeTaskList() {
-        if (taskScroll == null || taskListBox == null) return;
-        int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.92f) - dp(28);
-        taskListBox.measure(View.MeasureSpec.makeMeasureSpec(Math.max(1, width), View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        int max = (int) (getResources().getDisplayMetrics().heightPixels * 0.58f);
-        taskScroll.getLayoutParams().height = Math.min(taskListBox.getMeasuredHeight(), max);
-        taskScroll.requestLayout();
     }
 
     /** 任务集合、顺序和每个任务的状态都没变时，只更新进度文字和进度条，不重建整个列表。 */
@@ -1982,6 +1983,19 @@ public class MainActivity extends Activity {
         b.setTextSize(12);
         b.setPadding(0, dp(4), 0, dp(4));
         b.setSingleLine(true);
+        reduceTaskButtonSpacing(b);
+    }
+
+    private void reduceTaskButtonSpacing(Button b) {
+        // Reduce the actual space around the unchanged text by 20%, including
+        // spare space imposed by the old 32dp minimum (not just padding).
+        android.graphics.Paint.FontMetricsInt fm = b.getPaint().getFontMetricsInt();
+        int textHeight = fm.bottom - fm.top;
+        int oldHeight = Math.max(dp(32), textHeight + dp(8));
+        int height = Math.round(textHeight + (oldHeight - textHeight) * 0.8f);
+        b.setPadding(b.getPaddingLeft(), dp(3.2f), b.getPaddingRight(), dp(3.2f));
+        b.setMinHeight(height);
+        b.setMinimumHeight(height);
     }
 
     private LinearLayout.LayoutParams taskActionLp(int index) {
