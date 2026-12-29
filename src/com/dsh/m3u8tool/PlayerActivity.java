@@ -647,7 +647,7 @@ public class PlayerActivity extends Activity {
 
     private TextView mkButton(String text, float sizeSp) {
         TextView b = mkText(text, sizeSp, Color.WHITE, true);
-        GradientDrawable shape = round(0x802A2F3A, 10);
+        GradientDrawable shape = round(0xB3202E50, 10);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape, null));
         b.setClickable(true);
         b.setFocusable(true);
@@ -778,7 +778,7 @@ public class PlayerActivity extends Activity {
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(0x99000000);
+        topBar.setBackgroundColor(0xB3090E23);
         topBar.setPadding(dp(8), dp(6), dp(8), dp(6));
         TextView closeBtn = mkText("✕", 18, Color.WHITE, true);
         closeBtn.setOnClickListener(new View.OnClickListener() {
@@ -850,7 +850,7 @@ public class PlayerActivity extends Activity {
         // 底栏
         LinearLayout bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
-        bottomBar.setBackgroundColor(0x99000000);
+        bottomBar.setBackgroundColor(0xB3090E23);
         bottomBar.setPadding(dp(12), dp(6), dp(12), dp(8));
 
         // 拖动预览小窗
@@ -883,7 +883,7 @@ public class PlayerActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         seekBar = new CachedSeekBar(this);
         seekBar.setMax(1);
-        seekBar.setThumbTintList(ColorStateList.valueOf(0xFF4F8CFF));
+        seekBar.setThumbTintList(ColorStateList.valueOf(UiTheme.CYAN));
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
@@ -1659,6 +1659,7 @@ public class PlayerActivity extends Activity {
         final EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint("视频文件名");
+        UiTheme.input(input);
         input.setText(exportBaseName);
         input.setSelection(input.getText().length());
         LinearLayout box = new LinearLayout(this);

@@ -73,16 +73,16 @@ import java.util.Locale;
 import java.util.Map;
 
 public class MainActivity extends Activity {
-    private static final int C_BG = 0xFF0B0E14;
-    private static final int C_CARD = 0xFF161B24;
-    private static final int C_INPUT = 0xFF0F141C;
-    private static final int C_BTN = 0xFF232B39;
-    private static final int C_BORDER = 0xFF2C3545;
-    private static final int C_ACCENT = 0xFF5B8DFF;
-    private static final int C_TEXT = 0xFFF4F6FA;
-    private static final int C_SUB = 0xFF9BA6B8;
-    private static final int C_DIM = 0xFF778396;
-    private static final int C_DANGER = 0xFFFF8B8B;
+    private static final int C_BG = UiTheme.BG;
+    private static final int C_CARD = UiTheme.CARD;
+    private static final int C_INPUT = UiTheme.INPUT;
+    private static final int C_BTN = UiTheme.BUTTON;
+    private static final int C_BORDER = UiTheme.BORDER;
+    private static final int C_ACCENT = UiTheme.ACCENT;
+    private static final int C_TEXT = UiTheme.TEXT;
+    private static final int C_SUB = UiTheme.SUB;
+    private static final int C_DIM = UiTheme.DIM;
+    private static final int C_DANGER = UiTheme.DANGER;
 
     private EditText input;
     private TextView resultView;
@@ -714,11 +714,7 @@ public class MainActivity extends Activity {
     }
 
     private GradientDrawable round(int fill, float radiusDp, int stroke) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(fill);
-        g.setCornerRadius(dp(radiusDp));
-        if (stroke != 0) g.setStroke(dp(1), stroke);
-        return g;
+        return UiTheme.surface(this, fill, radiusDp, stroke);
     }
 
     private TextView tv(String text, float sizeSp, int color, boolean bold) {
@@ -738,9 +734,7 @@ public class MainActivity extends Activity {
         b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         b.setAllCaps(false);
         b.setGravity(Gravity.CENTER);
-        GradientDrawable shape = round(bg, 12,
-                bg == C_BTN || bg == C_ACCENT ? C_BORDER : 0);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape, null));
+        b.setBackground(UiTheme.button(this, bg));
         b.setPadding(dp(6), 0, dp(6), 0);
         b.setMinHeight(0);
         b.setMinWidth(0);
@@ -751,12 +745,12 @@ public class MainActivity extends Activity {
     private EditText mkEdit(String hint, String value) {
         EditText e = new EditText(this);
         e.setHint(hint);
-        e.setHintTextColor(0xFF6B7280);
+        e.setHintTextColor(C_DIM);
         e.setTextColor(C_TEXT);
         e.setTextSize(13);
         e.setSingleLine(true);
         e.setText(value == null ? "" : value);
-        e.setBackground(round(C_INPUT, 10, C_BORDER));
+        UiTheme.input(e);
         e.setPadding(dp(10), 0, dp(10), 0);
         return e;
     }
@@ -764,11 +758,13 @@ public class MainActivity extends Activity {
     private View buildUi() {
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
-        sv.setBackgroundColor(C_BG);
+        sv.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF14223A, C_BG, 0xFF171132}));
+        sv.setClipToPadding(false);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int p = dp(16);
-        root.setPadding(p, dp(28), p, dp(28));
+        root.setPadding(p, dp(24), p, dp(28));
         sv.addView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -778,14 +774,20 @@ public class MainActivity extends Activity {
         } catch (Exception ignore) {}
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.BOTTOM);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.drawable.ic_launcher);
+        logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(50), dp(50));
+        logoLp.rightMargin = dp(12);
+        header.addView(logo, logoLp);
         TextView appTitle = tv("M3U8 小工具", 23, C_TEXT, true);
         appTitle.setIncludeFontPadding(false);
         header.addView(appTitle);
-        TextView versionView = tv("v" + (version == null ? "" : version), 11, 0xFF9DBBFF, false);
+        TextView versionView = tv("v" + (version == null ? "" : version), 11, UiTheme.CYAN, false);
         versionView.setIncludeFontPadding(false);
         versionView.setPadding(dp(8), dp(2), dp(8), dp(2));
-        versionView.setBackground(round(0xFF1B2942, 8, 0xFF30436A));
+        versionView.setBackground(round(C_BTN, 10, C_BORDER));
         LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         verLp.leftMargin = dp(8);
@@ -797,7 +799,16 @@ public class MainActivity extends Activity {
         sub.setPadding(0, dp(7), 0, dp(20));
         root.addView(sub);
 
-        root.addView(tv("视频页面 URL 或 m3u8 地址", 12, C_SUB, false));
+        LinearLayout sourceCard = new LinearLayout(this);
+        sourceCard.setOrientation(LinearLayout.VERTICAL);
+        sourceCard.setPadding(dp(16), dp(18), dp(16), dp(18));
+        sourceCard.setBackground(round(C_CARD, 22, C_BORDER));
+        root.addView(sourceCard, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sourceCard.addView(tv("链接解析", 17, C_TEXT, true));
+        TextView sourceHint = tv("视频页面 URL 或 m3u8 地址", 12, C_SUB, false);
+        sourceHint.setPadding(0, dp(6), 0, dp(4));
+        sourceCard.addView(sourceHint);
 
         LinearLayout urlRow = new LinearLayout(this);
         urlRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -805,12 +816,12 @@ public class MainActivity extends Activity {
         input = new EditText(this);
         input.setHint("粘贴链接或 .m3u8 地址");
         input.setEllipsize(TextUtils.TruncateAt.END);
-        input.setHintTextColor(0xFF6B7280);
+        input.setHintTextColor(C_DIM);
         input.setTextColor(C_TEXT);
         input.setTextSize(14);
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        input.setBackground(round(C_INPUT, 12, C_BORDER));
+        UiTheme.input(input);
         input.setPadding(dp(14), 0, dp(14), 0);
         input.setImeOptions(EditorInfo.IME_ACTION_GO);
         input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
@@ -826,6 +837,7 @@ public class MainActivity extends Activity {
         urlRow.addView(input, new LinearLayout.LayoutParams(0, dp(44), 1f));
         Button clearBtn = mkBtn("✕", C_BTN);
         clearBtn.setTextSize(15);
+        clearBtn.setContentDescription("清空链接");
         clearBtn.setPadding(0, 0, 0, 0);
         clearBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -834,7 +846,7 @@ public class MainActivity extends Activity {
                 input.requestFocus();
             }
         });
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(37), dp(44));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(44), dp(44));
         clp.leftMargin = dp(6);
         urlRow.addView(clearBtn, clp);
         pasteBtn = mkBtn("粘贴", C_BTN);
@@ -847,7 +859,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(54), dp(44));
         plp.leftMargin = dp(8);
         urlRow.addView(pasteBtn, plp);
-        root.addView(urlRow);
+        sourceCard.addView(urlRow);
 
         parseBtn = mkBtn("解析 M3U8", C_ACCENT);
         parseBtn.setTextColor(Color.WHITE);
@@ -858,9 +870,9 @@ public class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams parseLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         parseLp.topMargin = dp(12);
-        root.addView(parseBtn, parseLp);
+        sourceCard.addView(parseBtn, parseLp);
 
         LinearLayout quickRow = new LinearLayout(this);
         quickRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -872,7 +884,7 @@ public class MainActivity extends Activity {
                 chooseLocal();
             }
         });
-        quickRow.addView(localBtn, new LinearLayout.LayoutParams(0, dp(37), 1f));
+        quickRow.addView(localBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
         tasksBtn = mkBtn("下载任务", C_BTN);
         tasksBtn.setTextSize(13);
         tasksBtn.setOnClickListener(new View.OnClickListener() {
@@ -881,7 +893,7 @@ public class MainActivity extends Activity {
                 showTaskList();
             }
         });
-        LinearLayout.LayoutParams tasksLp = new LinearLayout.LayoutParams(0, dp(37), 1f);
+        LinearLayout.LayoutParams tasksLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
         tasksLp.leftMargin = dp(8);
         quickRow.addView(tasksBtn, tasksLp);
         LinearLayout.LayoutParams quickLp = new LinearLayout.LayoutParams(
@@ -891,14 +903,14 @@ public class MainActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(C_CARD, 16, C_BORDER));
+        card.setBackground(round(C_CARD, 22, C_BORDER));
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cardLp.topMargin = dp(16);
         root.addView(card, cardLp);
 
-        card.addView(tv("解析结果", 12, C_SUB, false));
+        card.addView(tv("解析结果", 17, C_TEXT, true));
         resultView = tv("尚未解析", 14, C_DIM, false);
         resultView.setTextIsSelectable(true);
         resultView.setLineSpacing(dp(4), 1.0f);
@@ -934,26 +946,34 @@ public class MainActivity extends Activity {
                 onDownloadClick();
             }
         });
-        btnRow.addView(copyBtn, new LinearLayout.LayoutParams(0, dp(37), 1f));
-        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, dp(37), 1f);
+        btnRow.addView(copyBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, dp(44), 1f);
         l2.leftMargin = dp(8);
         btnRow.addView(playBtn, l2);
-        LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(0, dp(37), 1f);
+        LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(0, dp(44), 1f);
         l3.leftMargin = dp(8);
         btnRow.addView(downloadBtn, l3);
         card.addView(btnRow);
 
-        TextView settingsTitle = tv("下载设置", 12, C_SUB, false);
+        LinearLayout settings = new LinearLayout(this);
+        settings.setOrientation(LinearLayout.VERTICAL);
+        settings.setPadding(dp(16), dp(16), dp(16), dp(16));
+        settings.setBackground(round(C_CARD, 22, C_BORDER));
+        LinearLayout.LayoutParams settingsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        settingsLp.topMargin = dp(12);
+        root.addView(settings, settingsLp);
+        TextView settingsTitle = tv("下载设置", 17, C_TEXT, true);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stLp.topMargin = dp(16);
-        card.addView(settingsTitle, stLp);
+        stLp.topMargin = 0;
+        settings.addView(settingsTitle, stLp);
         LinearLayout concRow = new LinearLayout(this);
         concRow.setOrientation(LinearLayout.HORIZONTAL);
         concRow.setGravity(Gravity.CENTER_VERTICAL);
         concRow.setPadding(0, dp(6), 0, 0);
         TextView concLabel = tv("并发", 12, C_SUB, false);
-        concRow.addView(concLabel, new LinearLayout.LayoutParams(dp(38), dp(29)));
+        concRow.addView(concLabel, new LinearLayout.LayoutParams(dp(38), dp(40)));
         for (int i = 0; i < CONC_OPTIONS.length; i++) {
             final int value = CONC_OPTIONS[i];
             Button b = mkBtn(String.valueOf(value), C_BTN);
@@ -967,32 +987,32 @@ public class MainActivity extends Activity {
                 }
             });
             concBtns[i] = b;
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(29), 1f);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(40), 1f);
             blp.leftMargin = dp(3);
             concRow.addView(b, blp);
         }
-        card.addView(concRow, new LinearLayout.LayoutParams(
+        settings.addView(concRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView dirLabel = tv("保存目录（Download 下，可含子目录）", 11, C_DIM, false);
         LinearLayout.LayoutParams dirLabelLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dirLabelLp.topMargin = dp(10);
-        card.addView(dirLabel, dirLabelLp);
+        settings.addView(dirLabel, dirLabelLp);
         dirInput = mkEdit("Download", "Download");
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
         dlp.topMargin = dp(4);
-        card.addView(dirInput, dlp);
+        settings.addView(dirInput, dlp);
         TextView nameLabel = tv("文件名（留空则用页面标题）", 11, C_DIM, false);
         LinearLayout.LayoutParams nameLabelLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         nameLabelLp.topMargin = dp(10);
-        card.addView(nameLabel, nameLabelLp);
+        settings.addView(nameLabel, nameLabelLp);
         nameInput = mkEdit("自定义文件名，不含扩展名", "");
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
         nlp.topMargin = dp(4);
-        card.addView(nameInput, nlp);
+        settings.addView(nameInput, nlp);
         updateConcButtons();
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -1011,7 +1031,7 @@ public class MainActivity extends Activity {
 
         LinearLayout tipsBox = new LinearLayout(this);
         tipsBox.setOrientation(LinearLayout.VERTICAL);
-        tipsBox.setBackground(round(0xFF10151E, 12, C_BORDER));
+        tipsBox.setBackground(round(C_INPUT, 12, C_BORDER));
         tipsBox.setPadding(dp(12), dp(10), dp(12), dp(10));
         TextView tips = tv("提示\n• 解析到多个地址时可选择\n• 播放与下载自动携带页面 Cookie / Referer\n• 下载任务可暂停、继续，长按任务名复制原始链接，关闭软件后仍会保留\n• 播放页左侧可切换倍速、原画截图和锁定",
                 11.5f, C_DIM, false);
@@ -1038,7 +1058,7 @@ public class MainActivity extends Activity {
         devRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView devLabel = tv("开发者 GitHub：", 11.5f, C_DIM, false);
         devRow.addView(devLabel);
-        TextView aboutLink = tv("@llychao/m3u8-tool", 11.5f, 0xFF9DBBFF, false);
+        TextView aboutLink = tv("@llychao/m3u8-tool", 11.5f, UiTheme.CYAN, false);
         aboutLink.setPaintFlags(aboutLink.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
         aboutLink.setPadding(dp(1), dp(3), dp(3), dp(3));
         aboutLink.setClickable(true);
@@ -1066,9 +1086,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < concBtns.length; i++) {
             if (concBtns[i] == null) continue;
             boolean sel = CONC_OPTIONS[i] == concurrency;
-            concBtns[i].setBackground(new RippleDrawable(
-                    ColorStateList.valueOf(0x33FFFFFF),
-                    round(sel ? C_ACCENT : C_BTN, 10, sel ? 0 : C_BORDER), null));
+            concBtns[i].setBackground(UiTheme.button(this, sel ? C_ACCENT : C_BTN));
             concBtns[i].setTextColor(sel ? Color.WHITE : C_TEXT);
         }
     }
@@ -1381,7 +1399,7 @@ public class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(37));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
         clp.setMargins(dp(8), dp(6), dp(8), dp(8));
         box.addView(close, clp);
 
@@ -1680,9 +1698,10 @@ public class MainActivity extends Activity {
         TextView title = tv("下载任务列表", 17, C_TEXT, true);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Button close = mkBtn("✕", C_BTN);
-        close.setTextSize(12);
+        close.setTextSize(14);
+        close.setContentDescription("关闭弹窗");
         close.setPadding(0, 0, 0, 0);
-        header.addView(close, new LinearLayout.LayoutParams(dp(29), dp(29)));
+        header.addView(close, new LinearLayout.LayoutParams(dp(40), dp(40)));
         panel.addView(header);
 
         LinearLayout box = new LinearLayout(this);
@@ -1785,7 +1804,7 @@ public class MainActivity extends Activity {
                 pb.setMax(100);
                 pb.setProgress(pct);
                 pb.setProgressTintList(ColorStateList.valueOf(C_ACCENT));
-                pb.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF273142));
+                pb.setProgressBackgroundTintList(ColorStateList.valueOf(C_BORDER));
                 LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(4));
                 plp.bottomMargin = dp(8);
@@ -1897,7 +1916,7 @@ public class MainActivity extends Activity {
 
     private int taskInfoColor(DownloadCenter.TaskInfo t) {
         if (DownloadCenter.STATE_QUEUED.equals(t.state)) return C_DIM;
-        if (DownloadCenter.STATE_DOWNLOADING.equals(t.state)) return 0xFF9DBBFF;
+        if (DownloadCenter.STATE_DOWNLOADING.equals(t.state)) return UiTheme.CYAN;
         if (DownloadCenter.STATE_COMPLETED.equals(t.state)) return 0xFF7CE38B;
         if (DownloadCenter.STATE_ERROR.equals(t.state)) return C_DANGER;
         return C_SUB;
@@ -1948,13 +1967,13 @@ public class MainActivity extends Activity {
     }
 
     private void styleTaskActionButton(Button b) {
-        b.setTextSize(10.5f);
+        b.setTextSize(12);
         b.setPadding(0, 0, 0, 0);
         b.setSingleLine(true);
     }
 
     private LinearLayout.LayoutParams taskActionLp(int index) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(28), 1f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
         if (index > 0) lp.leftMargin = dp(4);
         return lp;
     }
@@ -2018,7 +2037,7 @@ public class MainActivity extends Activity {
                         toast("已设置该任务并发为 " + value);
                     }
                 });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(34), 1f);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
                 lp.leftMargin = col == 0 ? 0 : dp(6);
                 line.addView(b, lp);
             }
@@ -2058,10 +2077,10 @@ public class MainActivity extends Activity {
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); }
         });
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(88), dp(34));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(88), dp(44));
         clp.rightMargin = dp(8);
         row.addView(cancel, clp);
-        Button ok = mkBtn("删除", C_ACCENT);
+        Button ok = mkBtn("删除", 0xFF9C3E59);
         ok.setTextSize(13);
         ok.setTextColor(Color.WHITE);
         ok.setOnClickListener(new View.OnClickListener() {
@@ -2071,7 +2090,7 @@ public class MainActivity extends Activity {
                 scheduleTaskRefresh();
             }
         });
-        row.addView(ok, new LinearLayout.LayoutParams(dp(88), dp(34)));
+        row.addView(ok, new LinearLayout.LayoutParams(dp(88), dp(44)));
         panel.addView(row);
         dialog.setContentView(panel);
         dialog.show();

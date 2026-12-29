@@ -175,11 +175,11 @@ public final class WebM3u8Refresh {
                     int pad = dp(12);
                     LinearLayout box = new LinearLayout(activity);
                     box.setOrientation(LinearLayout.VERTICAL);
-                    box.setBackgroundColor(0xFF1A1D24);
+                    box.setBackground(UiTheme.surface(activity, UiTheme.CARD, 22, UiTheme.BORDER));
                     box.setPadding(pad, pad, pad, pad);
 
                     label = new TextView(activity);
-                    label.setTextColor(0xFFF2F4F8);
+                    label.setTextColor(UiTheme.TEXT);
                     label.setTextSize(13);
                     label.setText("播放地址已过期，正在刷新…\n如出现人机验证请手动完成，必要时点一下页面播放。");
                     box.addView(label, new LinearLayout.LayoutParams(
@@ -189,8 +189,8 @@ public final class WebM3u8Refresh {
 
                     Button close = new Button(activity);
                     close.setText("取消刷新");
-                    close.setTextColor(0xFFF2F4F8);
-                    close.setBackgroundColor(0xFF2A2F3A);
+                    close.setTextColor(UiTheme.TEXT);
+                    close.setBackground(UiTheme.button(activity, UiTheme.BUTTON));
                     close.setOnClickListener(new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {

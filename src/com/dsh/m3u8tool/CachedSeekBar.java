@@ -19,7 +19,7 @@ public final class CachedSeekBar extends SeekBar {
 
     private static final int TRACK_COLOR = 0x55FFFFFF;
     private static final int CACHE_COLOR = 0xFF2FC46B;
-    private static final int PLAYED_COLOR = 0xFF4F8CFF;
+    private static final int PLAYED_COLOR = UiTheme.CYAN;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private List<long[]> cachedRanges;

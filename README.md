@@ -49,11 +49,11 @@
 ## 打包信息
 
 - 应用包名：`com.dsh.m3u8tool`
-- 当前版本：v2.38（versionCode 49）
+- 当前版本：v2.39（versionCode 50）
 - 构建产物：`M3U8小工具.apk`
 - 编译：`javac` 后使用 **R8 --release 裁剪与混淆**，保留 `MainActivity`、`PlayerActivity` 清单组件和崩溃行号信息；保留规则见 `proguard-rules.pro`
 - 混淆映射：`build/mapping.txt`（每次构建自动生成，用于还原崩溃堆栈）
-- 构建与签名：`bash build.sh` 自动生成并使用本地 `debug.keystore` 签名
+- 构建与签名：`bash build.sh` 使用固定的本地 `debug.keystore` 签名（缺失时停止，不会自动换签名）
 
 环境：Android SDK 33 的 `android.jar`、`d8.jar`（内含 R8）、`aapt`、`apksigner`、`zipalign`，JDK。
 
@@ -69,3 +69,9 @@ bash test.sh    # 解析器单测 + 重新构建 + 签名/权限检查
 - 播放页缓存进度条：`CachedSeekBar.java`
 - 后台下载管理（主页面/播放页共用）：`DownloadCenter.java`
 - 网络请求（重定向、Cookie、gzip）：`HttpUtil.java`
+
+## 自动发布
+
+主界面、播放器控件与弹窗统一为午夜蓝 / 青紫配色。
+
+推送 `v*` tag 后，GitHub Actions 自动测试、构建并发布 APK。首次需配置固定签名 Secret，详细步骤见 [发布说明](docs/releasing.md)。v2.39 使用新固定证书，旧版用户需卸载安装；之后沿用同一证书覆盖升级。
