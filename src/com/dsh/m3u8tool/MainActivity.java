@@ -735,8 +735,9 @@ public class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setGravity(Gravity.CENTER);
         b.setBackground(UiTheme.button(this, bg));
-        b.setPadding(dp(6), 0, dp(6), 0);
-        b.setMinHeight(0);
+        b.setPadding(dp(6), dp(4), dp(6), dp(4));
+        b.setMinHeight(dp(32));
+        b.setMinimumHeight(dp(32));
         b.setMinWidth(0);
         b.setStateListAnimator(null);
         return b;
@@ -764,7 +765,7 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int p = dp(16);
-        root.setPadding(p, dp(24), p, dp(28));
+        root.setPadding(p, dp(12), p, dp(18));
         sv.addView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -778,12 +779,12 @@ public class MainActivity extends Activity {
         android.widget.ImageView logo = new android.widget.ImageView(this);
         logo.setImageResource(R.drawable.ic_launcher);
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(50), dp(50));
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(40), dp(40));
         logoLp.rightMargin = dp(12);
         header.addView(logo, logoLp);
         TextView appTitle = tv("M3U8 小工具", 23, C_TEXT, true);
         appTitle.setIncludeFontPadding(false);
-        header.addView(appTitle);
+        header.addView(appTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView versionView = tv("v" + (version == null ? "" : version), 11, UiTheme.CYAN, false);
         versionView.setIncludeFontPadding(false);
         versionView.setPadding(dp(8), dp(2), dp(8), dp(2));
@@ -796,23 +797,24 @@ public class MainActivity extends Activity {
         root.addView(header);
 
         TextView sub = tv("解析 · 在线播放 · 下载 · 本地播放", 12, C_SUB, false);
-        sub.setPadding(0, dp(7), 0, dp(20));
+        sub.setPadding(0, dp(4), 0, dp(10));
         root.addView(sub);
 
         LinearLayout sourceCard = new LinearLayout(this);
         sourceCard.setOrientation(LinearLayout.VERTICAL);
-        sourceCard.setPadding(dp(16), dp(18), dp(16), dp(18));
+        sourceCard.setPadding(dp(14), dp(10), dp(14), dp(10));
         sourceCard.setBackground(round(C_CARD, 22, C_BORDER));
         root.addView(sourceCard, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sourceCard.addView(tv("链接解析", 17, C_TEXT, true));
         TextView sourceHint = tv("视频页面 URL 或 m3u8 地址", 12, C_SUB, false);
-        sourceHint.setPadding(0, dp(6), 0, dp(4));
+        sourceHint.setPadding(0, dp(4), 0, dp(2));
         sourceCard.addView(sourceHint);
 
         LinearLayout urlRow = new LinearLayout(this);
         urlRow.setOrientation(LinearLayout.HORIZONTAL);
-        urlRow.setPadding(0, dp(8), 0, 0);
+        urlRow.setPadding(0, dp(6), 0, 0);
+        urlRow.setGravity(Gravity.CENTER_VERTICAL);
         input = new EditText(this);
         input.setHint("粘贴链接或 .m3u8 地址");
         input.setEllipsize(TextUtils.TruncateAt.END);
@@ -834,11 +836,11 @@ public class MainActivity extends Activity {
                 return false;
             }
         });
-        urlRow.addView(input, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        urlRow.addView(input, new LinearLayout.LayoutParams(0, UiTheme.controlHeight(this, 36, 14), 1f));
         Button clearBtn = mkBtn("✕", C_BTN);
         clearBtn.setTextSize(15);
         clearBtn.setContentDescription("清空链接");
-        clearBtn.setPadding(0, 0, 0, 0);
+        clearBtn.setPadding(0, dp(4), 0, dp(4));
         clearBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -846,7 +848,7 @@ public class MainActivity extends Activity {
                 input.requestFocus();
             }
         });
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.leftMargin = dp(6);
         urlRow.addView(clearBtn, clp);
         pasteBtn = mkBtn("粘贴", C_BTN);
@@ -856,13 +858,15 @@ public class MainActivity extends Activity {
                 pasteFromClipboard();
             }
         });
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(54), dp(44));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(54), ViewGroup.LayoutParams.WRAP_CONTENT);
         plp.leftMargin = dp(8);
         urlRow.addView(pasteBtn, plp);
         sourceCard.addView(urlRow);
 
         parseBtn = mkBtn("解析 M3U8", C_ACCENT);
         parseBtn.setTextColor(Color.WHITE);
+        parseBtn.setMinHeight(dp(36));
+        parseBtn.setMinimumHeight(dp(36));
         parseBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -870,8 +874,8 @@ public class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams parseLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        parseLp.topMargin = dp(12);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        parseLp.topMargin = dp(8);
         sourceCard.addView(parseBtn, parseLp);
 
         LinearLayout quickRow = new LinearLayout(this);
@@ -884,7 +888,7 @@ public class MainActivity extends Activity {
                 chooseLocal();
             }
         });
-        quickRow.addView(localBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        quickRow.addView(localBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         tasksBtn = mkBtn("下载任务", C_BTN);
         tasksBtn.setTextSize(13);
         tasksBtn.setOnClickListener(new View.OnClickListener() {
@@ -893,7 +897,7 @@ public class MainActivity extends Activity {
                 showTaskList();
             }
         });
-        LinearLayout.LayoutParams tasksLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        LinearLayout.LayoutParams tasksLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tasksLp.leftMargin = dp(8);
         quickRow.addView(tasksBtn, tasksLp);
         LinearLayout.LayoutParams quickLp = new LinearLayout.LayoutParams(
@@ -904,22 +908,22 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(round(C_CARD, 22, C_BORDER));
-        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setPadding(dp(14), dp(10), dp(14), dp(10));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardLp.topMargin = dp(16);
+        cardLp.topMargin = dp(10);
         root.addView(card, cardLp);
 
         card.addView(tv("解析结果", 17, C_TEXT, true));
         resultView = tv("尚未解析", 14, C_DIM, false);
         resultView.setTextIsSelectable(true);
         resultView.setLineSpacing(dp(4), 1.0f);
-        resultView.setPadding(dp(10), dp(9), dp(10), dp(9));
+        resultView.setPadding(dp(10), dp(6), dp(10), dp(6));
         resultView.setBackground(round(C_INPUT, 10, C_BORDER));
         LinearLayout.LayoutParams resultLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        resultLp.topMargin = dp(8);
-        resultLp.bottomMargin = dp(12);
+        resultLp.topMargin = dp(6);
+        resultLp.bottomMargin = dp(8);
         card.addView(resultView, resultLp);
 
         LinearLayout btnRow = new LinearLayout(this);
@@ -946,22 +950,22 @@ public class MainActivity extends Activity {
                 onDownloadClick();
             }
         });
-        btnRow.addView(copyBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
-        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        btnRow.addView(copyBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         l2.leftMargin = dp(8);
         btnRow.addView(playBtn, l2);
-        LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         l3.leftMargin = dp(8);
         btnRow.addView(downloadBtn, l3);
         card.addView(btnRow);
 
         LinearLayout settings = new LinearLayout(this);
         settings.setOrientation(LinearLayout.VERTICAL);
-        settings.setPadding(dp(16), dp(16), dp(16), dp(16));
+        settings.setPadding(dp(14), dp(10), dp(14), dp(10));
         settings.setBackground(round(C_CARD, 22, C_BORDER));
         LinearLayout.LayoutParams settingsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        settingsLp.topMargin = dp(12);
+        settingsLp.topMargin = dp(10);
         root.addView(settings, settingsLp);
         TextView settingsTitle = tv("下载设置", 17, C_TEXT, true);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
@@ -973,12 +977,13 @@ public class MainActivity extends Activity {
         concRow.setGravity(Gravity.CENTER_VERTICAL);
         concRow.setPadding(0, dp(6), 0, 0);
         TextView concLabel = tv("并发", 12, C_SUB, false);
-        concRow.addView(concLabel, new LinearLayout.LayoutParams(dp(38), dp(40)));
+        concLabel.setGravity(Gravity.CENTER_VERTICAL);
+        concRow.addView(concLabel, new LinearLayout.LayoutParams(dp(38), ViewGroup.LayoutParams.WRAP_CONTENT));
         for (int i = 0; i < CONC_OPTIONS.length; i++) {
             final int value = CONC_OPTIONS[i];
             Button b = mkBtn(String.valueOf(value), C_BTN);
             b.setTextSize(12);
-            b.setPadding(0, 0, 0, 0);
+            b.setPadding(0, dp(4), 0, dp(4));
             b.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -987,7 +992,7 @@ public class MainActivity extends Activity {
                 }
             });
             concBtns[i] = b;
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             blp.leftMargin = dp(3);
             concRow.addView(b, blp);
         }
@@ -996,21 +1001,21 @@ public class MainActivity extends Activity {
         TextView dirLabel = tv("保存目录（Download 下，可含子目录）", 11, C_DIM, false);
         LinearLayout.LayoutParams dirLabelLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dirLabelLp.topMargin = dp(10);
+        dirLabelLp.topMargin = dp(8);
         settings.addView(dirLabel, dirLabelLp);
         dirInput = mkEdit("Download", "Download");
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+                ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.controlHeight(this, 36, 13));
         dlp.topMargin = dp(4);
         settings.addView(dirInput, dlp);
         TextView nameLabel = tv("文件名（留空则用页面标题）", 11, C_DIM, false);
         LinearLayout.LayoutParams nameLabelLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nameLabelLp.topMargin = dp(10);
+        nameLabelLp.topMargin = dp(8);
         settings.addView(nameLabel, nameLabelLp);
         nameInput = mkEdit("自定义文件名，不含扩展名", "");
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+                ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.controlHeight(this, 36, 13));
         nlp.topMargin = dp(4);
         settings.addView(nameInput, nlp);
         updateConcButtons();
@@ -1039,7 +1044,7 @@ public class MainActivity extends Activity {
         tipsBox.addView(tips);
         LinearLayout.LayoutParams tipsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tipsLp.topMargin = dp(20);
+        tipsLp.topMargin = dp(12);
         root.addView(tipsBox, tipsLp);
 
         LinearLayout aboutBox = new LinearLayout(this);
@@ -1076,7 +1081,7 @@ public class MainActivity extends Activity {
         aboutBox.addView(devRow);
         LinearLayout.LayoutParams aboutLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        aboutLp.topMargin = dp(12);
+        aboutLp.topMargin = dp(10);
         aboutLp.bottomMargin = dp(6);
         root.addView(aboutBox, aboutLp);
         return sv;
@@ -1399,7 +1404,7 @@ public class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.setMargins(dp(8), dp(6), dp(8), dp(8));
         box.addView(close, clp);
 
@@ -1689,7 +1694,7 @@ public class MainActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(round(C_CARD, 20, C_BORDER));
-        panel.setPadding(dp(16), dp(16), dp(16), dp(16));
+        panel.setPadding(dp(14), dp(12), dp(14), dp(12));
         panel.setElevation(dp(12));
 
         LinearLayout header = new LinearLayout(this);
@@ -1700,8 +1705,8 @@ public class MainActivity extends Activity {
         Button close = mkBtn("✕", C_BTN);
         close.setTextSize(14);
         close.setContentDescription("关闭弹窗");
-        close.setPadding(0, 0, 0, 0);
-        header.addView(close, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        close.setPadding(0, dp(4), 0, dp(4));
+        header.addView(close, new LinearLayout.LayoutParams(dp(32), ViewGroup.LayoutParams.WRAP_CONTENT));
         panel.addView(header);
 
         LinearLayout box = new LinearLayout(this);
@@ -1751,25 +1756,21 @@ public class MainActivity extends Activity {
         if (!list.isEmpty() && applyTaskProgressOnly(list)) return;
         taskListBox.removeAllViews();
         taskRows.clear();
-        if (taskScroll != null) {
-            int height = dp(130) + list.size() * dp(116);
-            int max = (int) (getResources().getDisplayMetrics().heightPixels * 0.58f);
-            taskScroll.getLayoutParams().height = Math.min(height, max);
-            taskScroll.requestLayout();
-        }
         if (list.isEmpty()) {
             TextView empty = tv("暂无下载任务\n解析视频后点击「一键下载」即可创建", 13, C_SUB, false);
             empty.setGravity(Gravity.CENTER);
             empty.setLineSpacing(dp(5), 1.0f);
             taskListBox.addView(empty, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(150)));
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            empty.setPadding(0, dp(18), 0, dp(18));
+            sizeTaskList();
             return;
         }
         for (final DownloadCenter.TaskInfo t : list) {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setBackground(round(C_INPUT, 14, C_BORDER));
-            item.setPadding(dp(12), dp(11), dp(12), dp(11));
+            item.setPadding(dp(12), dp(8), dp(12), dp(8));
             String title = taskTitle(t);
             final TextView nameView = tv(title, 14, C_TEXT, true);
             nameView.setSingleLine(true);
@@ -1796,7 +1797,7 @@ public class MainActivity extends Activity {
             int pct = taskPercent(t);
             int infoColor = taskInfoColor(t);
             TextView infoView = tv(taskInfoText(t), 12, infoColor, false);
-            infoView.setPadding(0, dp(4), 0, dp(8));
+            infoView.setPadding(0, dp(3), 0, dp(6));
             item.addView(infoView);
             if (DownloadCenter.STATE_DOWNLOADING.equals(t.state) && pct > 0) {
                 ProgressBar pb = new ProgressBar(this, null,
@@ -1867,7 +1868,7 @@ public class MainActivity extends Activity {
             item.addView(actions);
             LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            itemLp.bottomMargin = dp(10);
+            itemLp.bottomMargin = dp(8);
             taskListBox.addView(item, itemLp);
             TaskRow row = new TaskRow();
             row.id = t.id;
@@ -1883,6 +1884,17 @@ public class MainActivity extends Activity {
             }
             taskRows.put(t.id, row);
         }
+        sizeTaskList();
+    }
+
+    private void sizeTaskList() {
+        if (taskScroll == null || taskListBox == null) return;
+        int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.92f) - dp(28);
+        taskListBox.measure(View.MeasureSpec.makeMeasureSpec(Math.max(1, width), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int max = (int) (getResources().getDisplayMetrics().heightPixels * 0.58f);
+        taskScroll.getLayoutParams().height = Math.min(taskListBox.getMeasuredHeight(), max);
+        taskScroll.requestLayout();
     }
 
     /** 任务集合、顺序和每个任务的状态都没变时，只更新进度文字和进度条，不重建整个列表。 */
@@ -1968,12 +1980,12 @@ public class MainActivity extends Activity {
 
     private void styleTaskActionButton(Button b) {
         b.setTextSize(12);
-        b.setPadding(0, 0, 0, 0);
+        b.setPadding(0, dp(4), 0, dp(4));
         b.setSingleLine(true);
     }
 
     private LinearLayout.LayoutParams taskActionLp(int index) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         if (index > 0) lp.leftMargin = dp(4);
         return lp;
     }
@@ -2012,12 +2024,12 @@ public class MainActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(round(C_CARD, 18, C_BORDER));
-        panel.setPadding(dp(18), dp(18), dp(18), dp(16));
+        panel.setPadding(dp(16), dp(12), dp(16), dp(12));
         TextView title = tv("单任务并发", 16, C_TEXT, true);
         panel.addView(title);
         TextView sub = tv("只影响当前任务；正在下载时会从已有缓存继续。", 12, C_SUB, false);
         sub.setLineSpacing(dp(3), 1.0f);
-        sub.setPadding(0, dp(7), 0, dp(12));
+        sub.setPadding(0, dp(6), 0, dp(8));
         panel.addView(sub);
         for (int row = 0; row < 2; row++) {
             LinearLayout line = new LinearLayout(this);
@@ -2028,7 +2040,7 @@ public class MainActivity extends Activity {
                 Button b = mkBtn(String.valueOf(value), sel ? C_ACCENT : C_BTN);
                 b.setTextColor(sel ? Color.WHITE : C_TEXT);
                 b.setTextSize(13);
-                b.setPadding(0, 0, 0, 0);
+                b.setPadding(0, dp(4), 0, dp(4));
                 b.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         DownloadCenter.get().setConcurrency(task.id, value);
@@ -2037,7 +2049,7 @@ public class MainActivity extends Activity {
                         toast("已设置该任务并发为 " + value);
                     }
                 });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 lp.leftMargin = col == 0 ? 0 : dp(6);
                 line.addView(b, lp);
             }
@@ -2062,12 +2074,12 @@ public class MainActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(round(C_CARD, 18, C_BORDER));
-        panel.setPadding(dp(18), dp(18), dp(18), dp(16));
+        panel.setPadding(dp(16), dp(12), dp(16), dp(12));
         TextView title = tv("删除任务", 16, C_TEXT, true);
         panel.addView(title);
         TextView msg = tv("删除该下载任务及其未完成的分片缓存？\n已合并完成的视频文件不会删除。", 13, C_SUB, false);
         msg.setLineSpacing(dp(4), 1.0f);
-        msg.setPadding(0, dp(8), 0, dp(14));
+        msg.setPadding(0, dp(6), 0, dp(10));
         panel.addView(msg);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -2077,7 +2089,7 @@ public class MainActivity extends Activity {
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); }
         });
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(88), dp(44));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(88), ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.rightMargin = dp(8);
         row.addView(cancel, clp);
         Button ok = mkBtn("删除", 0xFF9C3E59);
@@ -2090,7 +2102,7 @@ public class MainActivity extends Activity {
                 scheduleTaskRefresh();
             }
         });
-        row.addView(ok, new LinearLayout.LayoutParams(dp(88), dp(44)));
+        row.addView(ok, new LinearLayout.LayoutParams(dp(88), ViewGroup.LayoutParams.WRAP_CONTENT));
         panel.addView(row);
         dialog.setContentView(panel);
         dialog.show();

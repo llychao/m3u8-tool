@@ -189,6 +189,10 @@ public final class WebM3u8Refresh {
 
                     Button close = new Button(activity);
                     close.setText("取消刷新");
+                    close.setTextSize(14);
+                    close.setMinHeight(dp(32));
+                    close.setMinimumHeight(dp(32));
+                    close.setPadding(dp(8), dp(4), dp(8), dp(4));
                     close.setTextColor(UiTheme.TEXT);
                     close.setBackground(UiTheme.button(activity, UiTheme.BUTTON));
                     close.setOnClickListener(new View.OnClickListener() {
@@ -198,7 +202,7 @@ public final class WebM3u8Refresh {
                         }
                     });
                     LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     clp.topMargin = dp(8);
                     box.addView(close, clp);
 

@@ -2,6 +2,7 @@ package com.dsh.m3u8tool;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -26,6 +27,14 @@ final class UiTheme {
         return (int) (value * c.getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    // Fixed-size controls must still fit scaled text plus breathing room.
+    static int controlHeight(Context c, float preferredDp, float textSp) {
+        Paint paint = new Paint();
+        paint.setTextSize(textSp * c.getResources().getDisplayMetrics().scaledDensity);
+        Paint.FontMetricsInt fm = paint.getFontMetricsInt();
+        return Math.max(dp(c, preferredDp), fm.bottom - fm.top + dp(c, 8));
+    }
+
     static GradientDrawable surface(Context c, int fill, float radius, int stroke) {
         GradientDrawable g;
         if (fill == CARD) {
@@ -45,8 +54,8 @@ final class UiTheme {
 
     static Drawable button(Context c, int fill) {
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_focused}, surface(c, fill, 14, CYAN));
-        states.addState(new int[]{}, surface(c, fill, 14, fill == ACCENT ? 0xFF6F9DE5 : BORDER));
+        states.addState(new int[]{android.R.attr.state_focused}, surface(c, fill, 10, CYAN));
+        states.addState(new int[]{}, surface(c, fill, 10, fill == ACCENT ? 0xFF6F9DE5 : BORDER));
         return new RippleDrawable(ColorStateList.valueOf(0x337CD9EE), states, null);
     }
 
@@ -59,6 +68,6 @@ final class UiTheme {
         states.addState(new int[]{}, surface(e.getContext(), INPUT, 12, BORDER));
         e.setBackground(states);
         int p = dp(e.getContext(), 12);
-        e.setPadding(p, dp(e.getContext(), 8), p, dp(e.getContext(), 8));
+        e.setPadding(p, dp(e.getContext(), 4), p, dp(e.getContext(), 4));
     }
 }

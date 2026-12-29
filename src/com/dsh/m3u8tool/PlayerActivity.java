@@ -641,12 +641,13 @@ public class PlayerActivity extends Activity {
         if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         t.setGravity(Gravity.CENTER);
         t.setSingleLine(true);
-        t.setPadding(dp(8), dp(4), dp(8), dp(4));
+        t.setPadding(dp(8), dp(2), dp(8), dp(2));
         return t;
     }
 
     private TextView mkButton(String text, float sizeSp) {
         TextView b = mkText(text, sizeSp, Color.WHITE, true);
+        b.setMinHeight(dp(28));
         GradientDrawable shape = round(0xB3202E50, 10);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape, null));
         b.setClickable(true);
@@ -779,7 +780,7 @@ public class PlayerActivity extends Activity {
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setBackgroundColor(0xB3090E23);
-        topBar.setPadding(dp(8), dp(6), dp(8), dp(6));
+        topBar.setPadding(dp(8), dp(4), dp(8), dp(4));
         TextView closeBtn = mkText("✕", 18, Color.WHITE, true);
         closeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -787,12 +788,12 @@ public class PlayerActivity extends Activity {
                 finish();
             }
         });
-        topBar.addView(closeBtn, new LinearLayout.LayoutParams(dp(31), dp(34)));
+        topBar.addView(closeBtn, new LinearLayout.LayoutParams(dp(31), ViewGroup.LayoutParams.WRAP_CONTENT));
         titleView = mkText("在线播放", 14, Color.WHITE, true);
         titleView.setGravity(Gravity.CENTER_VERTICAL);
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, dp(34), 1f);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tlp.leftMargin = dp(2);
         topBar.addView(titleView, tlp);
         downloadBtn = mkButton("下载", 12);
@@ -802,7 +803,7 @@ public class PlayerActivity extends Activity {
                 startPlayerDownload();
             }
         });
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(48), dp(31));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT);
         dlp.leftMargin = dp(4);
         topBar.addView(downloadBtn, dlp);
         exportBtn = mkButton("导出", 12);
@@ -813,7 +814,7 @@ public class PlayerActivity extends Activity {
             }
         });
         exportBtn.setVisibility(View.GONE);
-        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dp(48), dp(31));
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT);
         elp.leftMargin = dp(4);
         topBar.addView(exportBtn, elp);
         orientBtn = mkButton("横屏", 12);
@@ -823,7 +824,7 @@ public class PlayerActivity extends Activity {
                 toggleOrientation();
             }
         });
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(dp(48), dp(31));
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT);
         olp.leftMargin = dp(4);
         topBar.addView(orientBtn, olp);
         FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
@@ -843,7 +844,7 @@ public class PlayerActivity extends Activity {
                 togglePlay();
             }
         });
-        FrameLayout.LayoutParams playLp = new FrameLayout.LayoutParams(dp(61), dp(61));
+        FrameLayout.LayoutParams playLp = new FrameLayout.LayoutParams(UiTheme.controlHeight(this, 54, 38), UiTheme.controlHeight(this, 54, 38));
         playLp.gravity = Gravity.CENTER;
         controls.addView(playBtn, playLp);
 
@@ -950,8 +951,8 @@ public class PlayerActivity extends Activity {
                 takeScreenshot();
             }
         });
-        LinearLayout.LayoutParams shotLp = new LinearLayout.LayoutParams(dp(44), dp(34));
-        shotLp.bottomMargin = dp(8);
+        LinearLayout.LayoutParams shotLp = new LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT);
+        shotLp.bottomMargin = dp(6);
         leftBar.addView(shotBtn, shotLp);
         hqShotBtn = mkButton("原画关", 10);
         hqShotBtn.setOnClickListener(new View.OnClickListener() {
@@ -965,8 +966,8 @@ public class PlayerActivity extends Activity {
                 scheduleHide();
             }
         });
-        LinearLayout.LayoutParams hqLp = new LinearLayout.LayoutParams(dp(44), dp(32));
-        hqLp.bottomMargin = dp(8);
+        LinearLayout.LayoutParams hqLp = new LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT);
+        hqLp.bottomMargin = dp(6);
         leftBar.addView(hqShotBtn, hqLp);
         lockBtn = mkButton("🔒", 14);
         lockBtn.setOnClickListener(new View.OnClickListener() {
@@ -975,7 +976,7 @@ public class PlayerActivity extends Activity {
                 setLocked(!locked);
             }
         });
-        leftBar.addView(lockBtn, new LinearLayout.LayoutParams(dp(44), dp(34)));
+        leftBar.addView(lockBtn, new LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT));
         speedBtn = mkButton(SPEED_LABELS[speedIndex], 11);
         speedBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -990,8 +991,8 @@ public class PlayerActivity extends Activity {
                 scheduleHide();
             }
         });
-        LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(dp(44), dp(34));
-        speedLp.topMargin = dp(8);
+        LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT);
+        speedLp.topMargin = dp(6);
         leftBar.addView(speedBtn, speedLp);
         FrameLayout.LayoutParams leftLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1012,7 +1013,7 @@ public class PlayerActivity extends Activity {
             }
         });
         FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(31));
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         llp.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
         llp.leftMargin = dp(10);
         root.addView(lockOverlay, llp);

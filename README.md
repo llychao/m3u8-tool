@@ -49,7 +49,7 @@
 ## 打包信息
 
 - 应用包名：`com.dsh.m3u8tool`
-- 当前版本：v2.39（versionCode 50）
+- 当前版本：v2.40（versionCode 51）
 - 构建产物：`M3U8小工具.apk`
 - 编译：`javac` 后使用 **R8 --release 裁剪与混淆**，保留 `MainActivity`、`PlayerActivity` 清单组件和崩溃行号信息；保留规则见 `proguard-rules.pro`
 - 混淆映射：`build/mapping.txt`（每次构建自动生成，用于还原崩溃堆栈）
