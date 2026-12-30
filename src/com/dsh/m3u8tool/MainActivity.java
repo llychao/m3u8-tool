@@ -73,6 +73,11 @@ import java.util.Locale;
 import java.util.Map;
 
 public class MainActivity extends Activity {
+    private AppUpdates appUpdates;
+    private final View.OnClickListener checkUpdates = new View.OnClickListener() {
+        @Override public void onClick(View view) { appUpdates.check(true); }
+    };
+
     private static final int C_BG = UiTheme.BG;
     private static final int C_CARD = UiTheme.CARD;
     private static final int C_INPUT = UiTheme.INPUT;
@@ -154,6 +159,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        appUpdates = new AppUpdates(this);
         getWindow().setStatusBarColor(C_BG);
         getWindow().setNavigationBarColor(C_BG);
         DownloadCenter.get().init(this);
@@ -185,12 +191,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        appUpdates.resume();
         WebM3u8Refresh.setForegroundActivity(this);
     }
 
     @Override
     protected void onPause() {
         WebM3u8Refresh.clearForegroundActivity(this);
+        appUpdates.pause();
         super.onPause();
     }
 
@@ -795,6 +803,8 @@ public class MainActivity extends Activity {
         header.addView(appTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView versionView = tv("v" + (version == null ? "" : version), 11, UiTheme.CYAN, false);
         versionView.setIncludeFontPadding(false);
+        versionView.setOnClickListener(checkUpdates);
+        versionView.setContentDescription(versionView.getText() + "，检查更新");
         versionView.setPadding(dp(8), dp(2), dp(8), dp(2));
         versionView.setBackground(round(C_BTN, 10, C_BORDER));
         LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(
@@ -1087,6 +1097,12 @@ public class MainActivity extends Activity {
         });
         devRow.addView(aboutLink);
         aboutBox.addView(devRow);
+        TextView checkApp = tv("检查更新", 13, UiTheme.CYAN, true);
+        checkApp.setBackground(round(C_BTN, 10, C_BORDER));
+        checkApp.setGravity(Gravity.CENTER);
+        checkApp.setMinHeight(dp(37));
+        checkApp.setOnClickListener(checkUpdates);
+        aboutBox.addView(checkApp);
         LinearLayout.LayoutParams aboutLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         aboutLp.topMargin = dp(10);
