@@ -1,7 +1,6 @@
 package com.dsh.m3u8tool;
 
-import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -21,7 +20,7 @@ import org.json.JSONObject;
 
 /** Check only while the main activity is visible. Never install automatically. */
 final class AppUpdates {
-    private final Activity host;
+    private final MainActivity host;
     private static final String REPO = "llychao/m3u8-tool";
     private static final String RELEASES = "https://github.com/" + REPO + "/releases";
     private static final String APK = "M3U8Tool-v";
@@ -29,7 +28,7 @@ final class AppUpdates {
     private final Handler handler=new Handler(Looper.getMainLooper());
     final String version;
     private boolean visible, checking, manual;
-    private AlertDialog dialog;
+    private Dialog dialog;
     private final Runnable daily=new Runnable(){
         public void run(){
             if(!visible)return;
@@ -38,7 +37,7 @@ final class AppUpdates {
         }
     };
 
-    AppUpdates(Activity host){
+    AppUpdates(MainActivity host){
         this.host=host;
         prefs=host.getSharedPreferences("app-updates",Context.MODE_PRIVATE);
         String current;
@@ -132,27 +131,19 @@ final class AppUpdates {
     }
 
     private void failure() {
-        dialog = new AlertDialog.Builder(host)
-                .setTitle("暂时无法检查更新")
-                .setMessage("请稍后重试，或前往 GitHub 查看最新版本。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("查看发布页", new android.content.DialogInterface.OnClickListener() {
-                    public void onClick(android.content.DialogInterface d, int which) {
-                        open(RELEASES + "/latest");
-                    }
-                }).show();
+        dialog = host.showUpdateDialog("暂时无法检查更新", null,
+                "请检查网络，稍后重试或前往 GitHub 查看最新版本。",
+                "取消", "查看发布页", new Runnable() {
+                    public void run() { open(RELEASES + "/latest"); }
+                });
     }
 
     private void prompt(final String next, boolean explicit) {
-        dialog = new AlertDialog.Builder(host)
-                .setTitle("发现新版本 M3U8小工具 v" + next)
-                .setMessage("当前版本 v" + version + "。下载完成后，请打开安装包确认更新。")
-                .setNegativeButton(explicit ? "取消" : "下次更新", null)
-                .setPositiveButton(explicit ? "下载" : "更新", new android.content.DialogInterface.OnClickListener() {
-                    public void onClick(android.content.DialogInterface d, int which) {
-                        open(RELEASES + "/download/v" + next + "/" + APK + next + ".apk");
-                    }
-                }).show();
+        dialog = host.showUpdateDialog("发现新版本", "v" + version + "  →  v" + next,
+                "下载完成后，请打开安装包确认更新。",
+                explicit ? "取消" : "下次更新", explicit ? "下载" : "更新", new Runnable() {
+                    public void run() { open(RELEASES + "/download/v" + next + "/" + APK + next + ".apk"); }
+                });
     }
 
     private void open(String url) {

@@ -2150,4 +2150,51 @@ public class MainActivity extends Activity {
         if (size >= 1024L) return String.format(Locale.US, "%.1f KB", size / 1024.0);
         return size + " B";
     }
+
+    Dialog showUpdateDialog(String title, String versions, String message,
+                            String later, String confirm, final Runnable action) {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(round(C_CARD, 18, C_BORDER));
+        panel.setPadding(dp(16), dp(14), dp(16), dp(14));
+        panel.addView(tv(title, 16, C_TEXT, true));
+        if (versions != null) {
+            TextView badge = tv(versions, 15, UiTheme.CYAN, true);
+            badge.setPadding(0, dp(8), 0, 0);
+            panel.addView(badge);
+        }
+        TextView msg = tv(message, 13, C_SUB, false);
+        msg.setLineSpacing(dp(4), 1f);
+        msg.setPadding(0, dp(6), 0, dp(12));
+        panel.addView(msg);
+        LinearLayout row = new LinearLayout(this);
+        Button cancel = mkBtn(later, C_BTN);
+        Button ok = mkBtn(confirm, C_ACCENT);
+        cancel.setTextSize(13);
+        ok.setTextSize(13);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+                action.run();
+            }
+        });
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, -2, 1);
+        left.rightMargin = dp(8);
+        row.addView(cancel, left);
+        row.addView(ok, new LinearLayout.LayoutParams(0, -2, 1));
+        panel.addView(row);
+        dialog.setContentView(panel);
+        dialog.show();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(Math.min(dp(380), (int)(getResources().getDisplayMetrics().widthPixels * .88f)), -2);
+        }
+        return dialog;
+    }
 }
