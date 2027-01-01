@@ -763,6 +763,15 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    private void setHomeActionIcon(Button button, int iconId, int color) {
+        android.graphics.drawable.Drawable icon = getDrawable(iconId).mutate();
+        icon.setTint(color);
+        icon.setBounds(0, 0, dp(16), dp(16));
+        button.setCompoundDrawablesRelative(icon, null, null, null);
+        button.setCompoundDrawablePadding(dp(3));
+        button.setPadding(dp(5), dp(4), dp(5), dp(4));
+    }
+
     private EditText mkEdit(String hint, String value) {
         EditText e = new EditText(this);
         e.setHint(hint);
@@ -886,7 +895,8 @@ public class MainActivity extends Activity {
         sourceCard.addView(urlRow);
 
         parseBtn = mkHomeBtn("解析 M3U8", C_ACCENT);
-        parseBtn.setTextColor(Color.WHITE);
+        parseBtn.setTextColor(UiTheme.GOLD);
+        parseBtn.setBackground(UiTheme.glassButton(this));
         parseBtn.setMinHeight(dp(36 * 1.15f));
         parseBtn.setMinimumHeight(dp(36 * 1.15f));
         parseBtn.setOnClickListener(new View.OnClickListener() {
@@ -954,6 +964,8 @@ public class MainActivity extends Activity {
         playBtn = mkHomeBtn("在线播放", C_BTN);
         downloadBtn = mkHomeBtn("一键下载", C_ACCENT);
         downloadBtn.setTextColor(Color.WHITE);
+        setHomeActionIcon(playBtn, R.drawable.ic_play, UiTheme.CYAN);
+        setHomeActionIcon(downloadBtn, R.drawable.ic_download, Color.WHITE);
         copyBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -972,11 +984,11 @@ public class MainActivity extends Activity {
                 onDownloadClick();
             }
         });
-        btnRow.addView(copyBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        btnRow.addView(copyBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f));
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f);
         l2.leftMargin = dp(8);
         btnRow.addView(playBtn, l2);
-        LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f);
         l3.leftMargin = dp(8);
         btnRow.addView(downloadBtn, l3);
         card.addView(btnRow);

@@ -45,6 +45,7 @@ import android.webkit.WebSettings;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
@@ -77,13 +78,24 @@ public class PlayerActivity extends Activity {
     private static final int MODE_VOLUME = 2;
     private static final int MODE_SEEK = 3;
     private static final int SEEK_RANGE_MS = 120000;
+    private static final int SKIP_BUTTON_MS = 10000;
 
     private VideoView video;
     private MediaPlayer mp;
     private FrameLayout controls;
     private View gesture;
     private TextView titleView;
-    private TextView playBtn;
+    private ImageButton playBtn;
+    private ImageButton bottomPlayBtn;
+    private ImageButton backBtn;
+    private ImageButton forwardBtn;
+    private TextView resetZoomBtn;
+    private LinearLayout topBar, bottomBar, seekRow;
+    private View videoViewport;
+    private boolean leftControlsShown = true;
+    private final VideoTransform videoTransform = new VideoTransform();
+    private int viewportWidth, viewportHeight;
+    private final VideoTransform.PinchSession pinch = new VideoTransform.PinchSession();
     private TextView orientBtn;
     private TextView downloadBtn;
     private TextView exportBtn;
@@ -154,6 +166,8 @@ public class PlayerActivity extends Activity {
     private long lastTapUpTime = 0;
     private int seekStartPos = 0;
     private int seekTargetPos = 0;
+    private int recentSkipTarget = -1;
+    private long recentSkipAt;
 
     private final ExecutorService previewExec = Executors.newSingleThreadExecutor();
     private final ExecutorService cacheExec = Executors.newSingleThreadExecutor();
@@ -174,7 +188,7 @@ public class PlayerActivity extends Activity {
     private final Runnable hideRunnable = new Runnable() {
         @Override
         public void run() {
-            if (dragging || longPressActive) return;
+            if (dragging || longPressActive || pinch.active) return;
             controlsVisible = false;
             controls.setVisibility(View.GONE);
         }
@@ -197,7 +211,16 @@ public class PlayerActivity extends Activity {
     private final Runnable hideLeftRunnable = new Runnable() {
         @Override
         public void run() {
-            if (leftBar != null) leftBar.setVisibility(View.GONE);
+            setLeftControlsVisible(false);
+        }
+    };
+
+    private final Runnable longPressRunnable = new Runnable() {
+        @Override public void run() {
+            if (locked || !fingerDown || pinch.active || !video.isPlaying()) return;
+            longPressActive = true;
+            showHud("2.0x 快进中…");
+            applySpeed(2.0f, true);
         }
     };
 
@@ -476,6 +499,7 @@ public class PlayerActivity extends Activity {
                 handler.removeCallbacks(hideRunnable);
                 controlsVisible = true;
                 controls.setVisibility(View.VISIBLE);
+                showLeftBar();
             }
         });
         video.setOnErrorListener(new MediaPlayer.OnErrorListener() {
@@ -655,6 +679,21 @@ public class PlayerActivity extends Activity {
         return b;
     }
 
+    private ImageButton mkIconButton(int icon, String description, boolean edge) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(icon);
+        button.setContentDescription(description);
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        button.setPadding(dp(edge ? 10 : 5), dp(4), dp(edge ? 10 : 5), dp(4));
+        GradientDrawable background = round(edge ? 0x74202E50 : Color.TRANSPARENT, 9);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x337CD9EE),
+                background, round(Color.WHITE, 9)));
+        button.setMinimumWidth(0);
+        button.setMinimumHeight(dp(28));
+        button.setFocusable(true);
+        return button;
+    }
+
     private void toast(String s) {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
@@ -714,6 +753,9 @@ public class PlayerActivity extends Activity {
         prepared = false;
         localFallbackTried = false;
         localUri = Uri.parse(localQueue.get(localQueueIndex));
+        recentSkipTarget = -1;
+        videoTransform.reset();
+        applyVideoTransform();
         setupLocalDirectKeys();
         titleView.setText("顺序播放 " + (localQueueIndex + 1) + "/" + localQueue.size());
         buffering.setVisibility(View.VISIBLE);
@@ -758,12 +800,28 @@ public class PlayerActivity extends Activity {
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
+        root.setClipChildren(true);
+        // Once a gesture starts on the video, the second pointer must not be
+        // dispatched to a different overlay button and trigger an unrelated click.
+        root.setMotionEventSplittingEnabled(false);
+        videoViewport = root;
 
         video = new VideoView(this);
         FrameLayout.LayoutParams vlp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         vlp.gravity = Gravity.CENTER;
         root.addView(video, vlp);
+        // VideoView is a SurfaceView. Only apply post-layout scale/translation
+        // to that surface; neither the controls nor gestures are transformed.
+        View.OnLayoutChangeListener geometryListener = new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                    int oldL, int oldT, int oldR, int oldB) {
+                handler.removeCallbacks(syncVideoGeometry);
+                handler.post(syncVideoGeometry);
+            }
+        };
+        root.addOnLayoutChangeListener(geometryListener);
+        video.addOnLayoutChangeListener(geometryListener);
 
         gesture = new View(this);
         gesture.setBackgroundColor(Color.TRANSPARENT);
@@ -772,16 +830,18 @@ public class PlayerActivity extends Activity {
         setupGestures();
 
         controls = new FrameLayout(this);
+        controls.setMotionEventSplittingEnabled(false);
         root.addView(controls, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // 顶栏
-        LinearLayout topBar = new LinearLayout(this);
+        topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setBackgroundColor(0xB3090E23);
         topBar.setPadding(dp(8), dp(4), dp(8), dp(4));
         TextView closeBtn = mkText("✕", 18, Color.WHITE, true);
+        closeBtn.setShadowLayer(dp(2), 0, dp(1), 0xDD000000);
         closeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -791,6 +851,7 @@ public class PlayerActivity extends Activity {
         topBar.addView(closeBtn, new LinearLayout.LayoutParams(dp(31), ViewGroup.LayoutParams.WRAP_CONTENT));
         titleView = mkText("在线播放", 14, Color.WHITE, true);
         titleView.setGravity(Gravity.CENTER_VERTICAL);
+        titleView.setShadowLayer(dp(2), 0, dp(1), 0xDD000000);
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -832,24 +893,8 @@ public class PlayerActivity extends Activity {
         topLp.gravity = Gravity.TOP;
         controls.addView(topBar, topLp);
 
-        // 中间播放/暂停
-        playBtn = mkText("▶", 38, Color.WHITE, false);
-        GradientDrawable pg = new GradientDrawable();
-        pg.setShape(GradientDrawable.OVAL);
-        pg.setColor(0x80000000);
-        playBtn.setBackground(pg);
-        playBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                togglePlay();
-            }
-        });
-        FrameLayout.LayoutParams playLp = new FrameLayout.LayoutParams(UiTheme.controlHeight(this, 54, 38), UiTheme.controlHeight(this, 54, 38));
-        playLp.gravity = Gravity.CENTER;
-        controls.addView(playBtn, playLp);
-
         // 底栏
-        LinearLayout bottomBar = new LinearLayout(this);
+        bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
         bottomBar.setBackgroundColor(0xB3090E23);
         bottomBar.setPadding(dp(12), dp(6), dp(12), dp(8));
@@ -875,11 +920,27 @@ public class PlayerActivity extends Activity {
         pvlp.bottomMargin = dp(4);
         bottomBar.addView(previewBox, pvlp);
 
-        LinearLayout seekRow = new LinearLayout(this);
+        seekRow = new LinearLayout(this);
         seekRow.setOrientation(LinearLayout.HORIZONTAL);
         seekRow.setGravity(Gravity.CENTER_VERTICAL);
+        backBtn = mkIconButton(R.drawable.ic_replay_10, "快退 10 秒", false);
+        bottomPlayBtn = mkIconButton(R.drawable.ic_play, "播放", false);
+        forwardBtn = mkIconButton(R.drawable.ic_forward_10, "快进 10 秒", false);
+        backBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { skipBy(-SKIP_BUTTON_MS); }
+        });
+        bottomPlayBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { togglePlayFromControl(); }
+        });
+        forwardBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { skipBy(SKIP_BUTTON_MS); }
+        });
+        seekRow.addView(backBtn, new LinearLayout.LayoutParams(dp(30), dp(28)));
+        seekRow.addView(bottomPlayBtn, new LinearLayout.LayoutParams(dp(30), dp(28)));
+        seekRow.addView(forwardBtn, new LinearLayout.LayoutParams(dp(30), dp(28)));
         curTimeView = mkText("00:00", 12, Color.WHITE, false);
-        curTimeView.setPadding(0, 0, dp(6), 0);
+        curTimeView.setShadowLayer(dp(2), 0, dp(1), 0xD9000000);
+        curTimeView.setPadding(dp(3), 0, dp(3), 0);
         seekRow.addView(curTimeView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         seekBar = new CachedSeekBar(this);
@@ -901,6 +962,7 @@ public class PlayerActivity extends Activity {
             @Override
             public void onStartTrackingTouch(SeekBar sb) {
                 dragging = true;
+                recentSkipTarget = -1;
                 pendingRestorePos = -1;
                 handler.removeCallbacks(hideRunnable);
                 handler.removeCallbacks(previewRunnable);
@@ -922,7 +984,8 @@ public class PlayerActivity extends Activity {
         });
         seekRow.addView(seekBar, new LinearLayout.LayoutParams(0, dp(31), 1f));
         durTimeView = mkText("00:00", 12, Color.WHITE, false);
-        durTimeView.setPadding(dp(6), 0, 0, 0);
+        durTimeView.setShadowLayer(dp(2), 0, dp(1), 0xD9000000);
+        durTimeView.setPadding(dp(3), 0, 0, 0);
         seekRow.addView(durTimeView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         bottomBar.addView(seekRow, new LinearLayout.LayoutParams(
@@ -939,10 +1002,17 @@ public class PlayerActivity extends Activity {
         buffering.setVisibility(View.GONE);
         controls.addView(buffering, blp);
 
-        // 左侧边缘居中的悬浮按钮：截图 / 锁定 / 倍速，3 秒后自动隐藏
+        // 左侧边缘：播放 / 截图 / 锁定 / 倍速 / 恢复，控制项自动隐藏
         leftBar = new LinearLayout(this);
         leftBar.setOrientation(LinearLayout.VERTICAL);
         leftBar.setGravity(Gravity.CENTER);
+        playBtn = mkIconButton(R.drawable.ic_play, "播放", true);
+        playBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { togglePlayFromControl(); }
+        });
+        LinearLayout.LayoutParams edgePlayLp = new LinearLayout.LayoutParams(dp(44), dp(28));
+        edgePlayLp.bottomMargin = dp(4);
+        leftBar.addView(playBtn, edgePlayLp);
         TextView shotBtn = mkButton("截图", 12);
         shotBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -952,7 +1022,7 @@ public class PlayerActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams shotLp = new LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT);
-        shotLp.bottomMargin = dp(6);
+        shotLp.bottomMargin = dp(4);
         leftBar.addView(shotBtn, shotLp);
         hqShotBtn = mkButton("原画关", 10);
         hqShotBtn.setOnClickListener(new View.OnClickListener() {
@@ -967,7 +1037,7 @@ public class PlayerActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams hqLp = new LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT);
-        hqLp.bottomMargin = dp(6);
+        hqLp.bottomMargin = dp(4);
         leftBar.addView(hqShotBtn, hqLp);
         lockBtn = mkButton("🔒", 14);
         lockBtn.setOnClickListener(new View.OnClickListener() {
@@ -992,8 +1062,23 @@ public class PlayerActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT);
-        speedLp.topMargin = dp(6);
+        speedLp.topMargin = dp(4);
         leftBar.addView(speedBtn, speedLp);
+        resetZoomBtn = mkButton("恢复", 11);
+        resetZoomBtn.setTextColor(UiTheme.GOLD);
+        resetZoomBtn.setContentDescription("恢复原始画面比例和位置");
+        resetZoomBtn.setVisibility(View.GONE);
+        resetZoomBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (locked) return;
+                videoTransform.reset();
+                applyVideoTransform();
+                showHud("已恢复原比例");
+            }
+        });
+        LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT);
+        resetLp.topMargin = dp(4);
+        leftBar.addView(resetZoomBtn, resetLp);
         FrameLayout.LayoutParams leftLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         leftLp.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
@@ -1019,37 +1104,107 @@ public class PlayerActivity extends Activity {
         root.addView(lockOverlay, llp);
 
         // 手势提示 HUD
-        hud = mkText("", 14, Color.WHITE, true);
-        hud.setBackground(round(0xCC000000, 10));
-        hud.setPadding(dp(14), dp(8), dp(14), dp(8));
+        hud = mkText("", 11, Color.WHITE, false);
+        hud.setBackgroundColor(Color.TRANSPARENT);
+        hud.setShadowLayer(dp(2.5f), 0, dp(1), 0xE0000000);
+        hud.setPadding(dp(4), dp(1), dp(4), dp(1));
         hud.setVisibility(View.GONE);
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hlp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        hlp.topMargin = dp(78);
+        hlp.topMargin = dp(42);
         root.addView(hud, hlp);
 
         setContentView(root);
         updateOrientLabel();
+        updateControlLayout();
+        refreshLeftBar();
+    }
+
+    private void updateControlLayout() {
+        boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        topBar.setBackgroundColor(landscape ? Color.TRANSPARENT : 0xB3090E23);
+        bottomBar.setBackgroundColor(landscape ? Color.TRANSPARENT : 0xB3090E23);
+        topBar.setPadding(dp(8), dp(landscape ? 0 : 4), dp(8), dp(landscape ? 0 : 4));
+        for (TextView button : new TextView[]{downloadBtn, exportBtn, orientBtn}) {
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+                    round(landscape ? Color.TRANSPARENT : 0xB3202E50, 10), round(Color.WHITE, 10)));
+            button.setShadowLayer(dp(2), 0, dp(1), 0xDD000000);
+        }
+        bottomBar.setPadding(dp(landscape ? 6 : 12), dp(landscape ? 0 : 4),
+                dp(landscape ? 6 : 12), dp(landscape ? 1 : 4));
+        int rowHeight = UiTheme.controlHeight(this, landscape ? 28 : 34, 12);
+        seekRow.getLayoutParams().height = rowHeight;
+        seekBar.getLayoutParams().height = dp(landscape ? 28 : 31);
+        seekRow.requestLayout();
+        FrameLayout.LayoutParams hint = (FrameLayout.LayoutParams) hud.getLayoutParams();
+        hint.topMargin = dp(landscape ? 32 : 42);
+        hud.setLayoutParams(hint);
+    }
+
+    private final Runnable syncVideoGeometry = new Runnable() {
+        @Override public void run() {
+            if (destroyed || videoViewport == null || video == null) return;
+            int w = videoViewport.getWidth(), h = videoViewport.getHeight();
+            if (w <= 0 || h <= 0 || video.getWidth() <= 0 || video.getHeight() <= 0) return;
+            if (w != viewportWidth || h != viewportHeight) {
+                videoTransform.resize(viewportWidth, viewportHeight, w, h, video.getWidth(), video.getHeight());
+                viewportWidth = w;
+                viewportHeight = h;
+            } else {
+                videoTransform.clamp(w, h, video.getWidth(), video.getHeight());
+            }
+            applyVideoTransform();
+        }
+    };
+
+    private void applyVideoTransform() {
+        if (video == null) return;
+        video.setPivotX(video.getWidth() / 2f);
+        video.setPivotY(video.getHeight() / 2f);
+        video.setScaleX(videoTransform.scale);
+        video.setScaleY(videoTransform.scale);
+        video.setTranslationX(videoTransform.x);
+        video.setTranslationY(videoTransform.y);
+        refreshLeftBar();
+    }
+
+    private void reanchorZoom(MotionEvent e, int excluded) {
+        int first = -1, second = -1;
+        for (int i = 0; i < e.getPointerCount(); i++) {
+            if (i == excluded) continue;
+            if (first < 0) first = i;
+            else { second = i; break; }
+        }
+        if (second < 0) {
+            pinch.clearAnchor();
+            return;
+        }
+        pinch.anchor(e.getPointerId(first), e.getX(first), e.getY(first),
+                e.getPointerId(second), e.getX(second), e.getY(second));
+    }
+
+    private void updateZoom(MotionEvent e) {
+        if (locked || !prepared) return;
+        int a = e.findPointerIndex(pinch.firstId), b = e.findPointerIndex(pinch.secondId);
+        if (a < 0 || b < 0) {
+            reanchorZoom(e, -1);
+            return;
+        }
+        pinch.move(videoTransform, e.getX(a), e.getY(a), e.getX(b), e.getY(b),
+                videoViewport.getWidth(), videoViewport.getHeight(), video.getWidth(), video.getHeight());
+        applyVideoTransform();
     }
 
     private void setupGestures() {
         final int slop = dp(16);
-        final Runnable longPress = new Runnable() {
-            @Override
-            public void run() {
-                if (locked || !video.isPlaying()) return;
-                longPressActive = true;
-                showHud("2.0x 快进中…");
-                applySpeed(2.0f, true);
-            }
-        };
         gesture.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent e) {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         handler.removeCallbacks(singleTapRunnable);
+                        recentSkipTarget = -1;
                         // 每次手势开始时重新读取系统当前音量/亮度，避免使用启动时的旧值
                         brightness = initBrightness();
                         if (audioManager != null) {
@@ -1058,30 +1213,55 @@ public class PlayerActivity extends Activity {
                         }
                         fingerDown = true;
                         tapMoved = false;
+                        pinch.end();
                         downX = e.getX();
                         downY = e.getY();
                         lastY = e.getY();
                         sideMode = MODE_NONE;
-                        if (!locked) handler.postDelayed(longPress, 350);
+                        if (!locked) handler.postDelayed(longPressRunnable, 350);
+                        return true;
+                    case MotionEvent.ACTION_POINTER_DOWN:
+                        // A multi-touch gesture owns the rest of the touch stream. Never seek,
+                        // toggle playback or change brightness when one finger lifts first.
+                        pinch.begin();
+                        tapMoved = true;
+                        lastTapUpTime = 0;
+                        sideMode = MODE_NONE;
+                        handler.removeCallbacks(singleTapRunnable);
+                        handler.removeCallbacks(longPressRunnable);
+                        handler.removeCallbacks(hideHudRunnable);
+                        hud.setVisibility(View.GONE);
+                        if (longPressActive) {
+                            longPressActive = false;
+                            applySpeed(currentSpeed, false);
+                        }
+                        reanchorZoom(e, -1);
+                        return true;
+                    case MotionEvent.ACTION_POINTER_UP:
+                        if (pinch.active) reanchorZoom(e, e.getActionIndex());
                         return true;
                     case MotionEvent.ACTION_MOVE:
                         if (!fingerDown) return true;
+                        if (pinch.active) {
+                            if (e.getPointerCount() >= 2) updateZoom(e);
+                            return true;
+                        }
                         float dy = e.getY() - downY;
                         float dx = e.getX() - downX;
                         if (Math.abs(dx) > slop || Math.abs(dy) > slop) {
                             tapMoved = true;
-                            handler.removeCallbacks(longPress);
+                            handler.removeCallbacks(longPressRunnable);
                         }
                         if (locked) return true;
                         if (sideMode == MODE_NONE && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
-                            handler.removeCallbacks(longPress);
+                            handler.removeCallbacks(longPressRunnable);
                             float w = v.getWidth();
                             if (downX < w * 0.4f) sideMode = MODE_BRIGHT;
                             else if (downX > w * 0.6f) sideMode = MODE_VOLUME;
                             else sideMode = MODE_NONE;
                             lastY = downY;
                         } else if (sideMode == MODE_NONE && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
-                            handler.removeCallbacks(longPress);
+                            handler.removeCallbacks(longPressRunnable);
                             if (prepared) {
                                 sideMode = MODE_SEEK;
                                 seekStartPos = video.getCurrentPosition();
@@ -1119,7 +1299,14 @@ public class PlayerActivity extends Activity {
                     case MotionEvent.ACTION_CANCEL:
                         if (!fingerDown) return true;
                         fingerDown = false;
-                        handler.removeCallbacks(longPress);
+                        handler.removeCallbacks(longPressRunnable);
+                        if (pinch.active) {
+                            pinch.end();
+                            sideMode = MODE_NONE;
+                            refreshLeftBar();
+                            scheduleHide();
+                            return true;
+                        }
                         if (longPressActive) {
                             longPressActive = false;
                             showHud(SPEED_LABELS[speedIndex] + " 正常播放");
@@ -1127,6 +1314,7 @@ public class PlayerActivity extends Activity {
                         } else if (sideMode == MODE_SEEK) {
                             sideMode = MODE_NONE;
                             if (e.getActionMasked() == MotionEvent.ACTION_UP && prepared) {
+                                recentSkipTarget = -1;
                                 pendingRestorePos = -1;
                                 video.seekTo(seekTargetPos);
                                 if (video.isPlaying()) applySpeed(currentSpeed, false);
@@ -1191,6 +1379,10 @@ public class PlayerActivity extends Activity {
         lockOverlay.setVisibility(locked ? View.VISIBLE : View.GONE);
         seekBar.setEnabled(!locked);
         seekBar.setAlpha(locked ? 0.4f : 1f);
+        backBtn.setEnabled(!locked);
+        forwardBtn.setEnabled(!locked);
+        backBtn.setAlpha(locked ? 0.4f : 1f);
+        forwardBtn.setAlpha(locked ? 0.4f : 1f);
         if (speedBtn != null) {
             speedBtn.setEnabled(!locked);
             speedBtn.setAlpha(locked ? 0.4f : 1f);
@@ -1212,7 +1404,7 @@ public class PlayerActivity extends Activity {
             handler.removeCallbacks(hideLeftRunnable);
             controlsVisible = false;
             controls.setVisibility(View.GONE);
-            if (leftBar != null) leftBar.setVisibility(View.GONE);
+            setLeftControlsVisible(false);
         } else {
             showControls();
         }
@@ -1225,22 +1417,66 @@ public class PlayerActivity extends Activity {
         scheduleHide();
     }
 
+    private void refreshLeftBar() {
+        if (leftBar == null || resetZoomBtn == null) return;
+        boolean restoreVisible = !locked && videoTransform.isChanged();
+        boolean showControls = !locked && leftControlsShown;
+        leftBar.setVisibility(showControls || restoreVisible ? View.VISIBLE : View.GONE);
+        // Keep invisible button slots in place so the restore button stays below speed,
+        // including when the normal edge controls time out.
+        for (int i = 0; i < leftBar.getChildCount(); i++) {
+            View v = leftBar.getChildAt(i);
+            int visible = v == resetZoomBtn
+                    ? (restoreVisible ? View.VISIBLE : View.GONE)
+                    : (showControls ? View.VISIBLE : View.INVISIBLE);
+            if (v.getVisibility() != visible) v.setVisibility(visible);
+        }
+    }
+
+    private void setLeftControlsVisible(boolean visible) {
+        leftControlsShown = visible;
+        refreshLeftBar();
+    }
+
     private void showLeftBar() {
         if (leftBar == null) return;
-        if (locked) {
-            leftBar.setVisibility(View.GONE);
-            return;
-        }
-        leftBar.setVisibility(View.VISIBLE);
+        setLeftControlsVisible(!locked);
         handler.removeCallbacks(hideLeftRunnable);
-        handler.postDelayed(hideLeftRunnable, 3000);
+        if (!locked) handler.postDelayed(hideLeftRunnable, 3000);
     }
 
     private void scheduleHide() {
         handler.removeCallbacks(hideRunnable);
-        if (video.isPlaying() && !dragging && !longPressActive) {
+        if (video.isPlaying() && !dragging && !longPressActive && !pinch.active) {
             handler.postDelayed(hideRunnable, 3500);
         }
+    }
+
+    private void togglePlayFromControl() {
+        togglePlay();
+        showLeftBar();
+        scheduleHide();
+    }
+
+    private void skipBy(int delta) {
+        if (locked || !prepared || dragging) return;
+        int duration = video.getDuration();
+        if (duration <= 0) return;
+        long now = SystemClock.uptimeMillis();
+        int current = recentSkipTarget >= 0 && now - recentSkipAt < 650
+                ? recentSkipTarget : (pendingRestorePos >= 0 ? pendingRestorePos : Math.max(0, video.getCurrentPosition()));
+        int target = VideoTransform.skipTo(current, duration, delta);
+        recentSkipTarget = target;
+        recentSkipAt = now;
+        pendingRestorePos = -1;
+        lastKnownPosition = target;
+        video.seekTo(target);
+        if (video.isPlaying()) applySpeed(currentSpeed, false);
+        seekBar.setProgress(Math.min(target, seekBar.getMax()));
+        curTimeView.setText(fmt(target));
+        showHud((delta > 0 ? "快进 " : "快退 ") + fmt(target));
+        showLeftBar();
+        scheduleHide();
     }
 
     private void togglePlay() {
@@ -1259,7 +1495,13 @@ public class PlayerActivity extends Activity {
     }
 
     private void updatePlayButton() {
-        playBtn.setText(video.isPlaying() ? "❚❚" : "▶");
+        boolean playing = video.isPlaying();
+        int icon = playing ? R.drawable.ic_pause : R.drawable.ic_play;
+        String description = playing ? "暂停" : "播放";
+        playBtn.setImageResource(icon);
+        bottomPlayBtn.setImageResource(icon);
+        playBtn.setContentDescription(description);
+        bottomPlayBtn.setContentDescription(description);
     }
 
     private void applySpeed(float s, boolean temp) {
@@ -1492,7 +1734,21 @@ public class PlayerActivity extends Activity {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        // Retain crop, but do not reuse screen-space pointer coordinates after rotation.
+        handler.removeCallbacks(longPressRunnable);
+        handler.removeCallbacks(singleTapRunnable);
+        if (longPressActive) {
+            longPressActive = false;
+            applySpeed(currentSpeed, false);
+        }
+        pinch.end();
+        fingerDown = false;
+        tapMoved = true;
+        sideMode = MODE_NONE;
+        lastTapUpTime = 0;
         updateOrientLabel();
+        updateControlLayout();
+        scheduleHide();
         applyImmersive();
     }
 
@@ -1927,6 +2183,14 @@ public class PlayerActivity extends Activity {
         handler.removeCallbacks(hideLeftRunnable);
         handler.removeCallbacks(previewRunnable);
         handler.removeCallbacks(singleTapRunnable);
+        handler.removeCallbacks(longPressRunnable);
+        recentSkipTarget = -1;
+        fingerDown = false;
+        tapMoved = true;
+        sideMode = MODE_NONE;
+        pinch.end();
+        longPressActive = false;
+        lastTapUpTime = 0;
         handler.removeCallbacks(cacheScanRunnable);
         updatePlayButton();
     }

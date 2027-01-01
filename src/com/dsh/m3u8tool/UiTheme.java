@@ -17,6 +17,7 @@ final class UiTheme {
     static final int BUTTON = 0xFF202E50;
     static final int BORDER = 0xFF304163;
     static final int ACCENT = 0xFF5573ED;
+    static final int GOLD = 0xFFF5D38A;
     static final int CYAN = 0xFF7CD9EE;
     static final int TEXT = 0xFFF0F5FF;
     static final int SUB = 0xFFADBBD6;
@@ -57,6 +58,15 @@ final class UiTheme {
         states.addState(new int[]{android.R.attr.state_focused}, surface(c, fill, 10, CYAN));
         states.addState(new int[]{}, surface(c, fill, 10, fill == ACCENT ? 0xFF6F9DE5 : BORDER));
         return new RippleDrawable(ColorStateList.valueOf(0x337CD9EE), states, null);
+    }
+
+    /** Translucent matte glass without blurring text or requiring an API-31 backdrop effect. */
+    static Drawable glassButton(Context c) {
+        GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0x337C9BCD, 0x146F8EC0, 0x244D508B});
+        glass.setCornerRadius(dp(c, 12));
+        glass.setStroke(dp(c, 1), 0x80B5C3DC);
+        return new RippleDrawable(ColorStateList.valueOf(0x40F5D38A), glass, null);
     }
 
     static void input(EditText e) {
