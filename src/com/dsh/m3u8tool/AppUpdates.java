@@ -1,10 +1,16 @@
 package com.dsh.m3u8tool;
 
+import android.Manifest;
 import android.app.Dialog;
+import android.app.DownloadManager;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.Toast;
@@ -27,7 +33,9 @@ final class AppUpdates {
     private final SharedPreferences prefs;
     private final Handler handler=new Handler(Looper.getMainLooper());
     final String version;
-    private boolean visible, checking, manual;
+    static final int REQUEST_UPDATE_STORAGE = 1002;
+    private boolean visible, checking, manual, downloading;
+    private String pendingDownloadVersion;
     private Dialog dialog;
     private final Runnable daily=new Runnable(){
         public void run(){
@@ -74,6 +82,7 @@ final class AppUpdates {
 
     void check(final boolean explicit){
         if(!visible || (dialog!=null && dialog.isShowing()))return;
+        if(downloading){if(explicit)toast("正在准备下载…");return;}
         if(checking){manual|=explicit;return;}
         final String today=new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(new Date());
         if(!explicit && today.equals(prefs.getString("checked","")))return;
@@ -140,10 +149,101 @@ final class AppUpdates {
 
     private void prompt(final String next, boolean explicit) {
         dialog = host.showUpdateDialog("发现新版本", "v" + version + "  →  v" + next,
-                "下载完成后，请打开安装包确认更新。",
+                "将在后台下载 APK，完成后请从系统下载通知打开安装包。",
                 explicit ? "取消" : "下次更新", explicit ? "下载" : "更新", new Runnable() {
-                    public void run() { open(RELEASES + "/download/v" + next + "/" + APK + next + ".apk"); }
+                    public void run() { download(next); }
                 });
+    }
+
+    // Match YingJie's system DownloadManager workflow, except this repository is public
+    // and its asset URL needs no GitHub token or signed-URL lookup.
+    private void download(final String next) {
+        if (downloading) return;
+        downloading = true;
+        if (Build.VERSION.SDK_INT < 29 && host.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            pendingDownloadVersion = next;
+            try {
+                host.requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_UPDATE_STORAGE);
+            } catch (RuntimeException e) {
+                pendingDownloadVersion = null;
+                downloading = false;
+                toast("无法申请存储权限，暂未开始下载");
+            }
+            return;
+        }
+        enqueueDownload(next);
+    }
+
+    void onStoragePermissionResult(int[] grantResults) {
+        String next = pendingDownloadVersion;
+        pendingDownloadVersion = null;
+        if (next == null) return;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            enqueueDownload(next);
+        } else {
+            downloading = false;
+            toast("需要存储权限才能将 APK 保存到下载目录");
+        }
+    }
+
+    private boolean alreadyDownloading(DownloadManager manager, String version) {
+        if (!version.equals(prefs.getString("download_version", ""))) return false;
+        long id = prefs.getLong("download_id", -1);
+        if (id < 0) return false;
+        try (Cursor rows = manager.query(new DownloadManager.Query().setFilterById(id))) {
+            if (rows == null || !rows.moveToFirst()) return false;
+            int status = rows.getInt(rows.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            return status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_RUNNING
+                    || status == DownloadManager.STATUS_PAUSED;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private void enqueueDownload(final String next) {
+        toast("正在准备下载…");
+        try {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    boolean started = false;
+                    try {
+                        DownloadManager manager = (DownloadManager) host.getSystemService(Context.DOWNLOAD_SERVICE);
+                        if (manager == null) throw new IllegalStateException("DownloadManager unavailable");
+                        if (alreadyDownloading(manager, next)) {
+                            started = true;
+                        } else {
+                            String url = RELEASES + "/download/v" + next + "/" + APK + next + ".apk";
+                            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+                            request.setTitle("M3U8 小工具 v" + next);
+                            request.setMimeType("application/vnd.android.package-archive");
+                            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
+                                    APK + next + "-" + System.currentTimeMillis() + ".apk");
+                            long id = manager.enqueue(request);
+                            if (id < 0) throw new IllegalStateException("Download enqueue failed");
+                            prefs.edit().putString("download_version", next).putLong("download_id", id).apply();
+                            started = true;
+                        }
+                    } catch (Exception ignored) {}
+                    final boolean ok = started;
+                    host.runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            downloading = false;
+                            if (host.isFinishing() || host.isDestroyed()) return;
+                            if (ok) {
+                                toast("已加入系统后台下载，完成后请打开安装包");
+                            } else {
+                                toast("系统下载不可用，请检查网络或前往发布页下载");
+                            }
+                        }
+                    });
+                }
+            }, "app-update-download").start();
+        } catch (RuntimeException e) {
+            downloading = false;
+            toast("无法启动系统下载，请稍后重试");
+        }
     }
 
     private void open(String url) {

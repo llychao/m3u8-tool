@@ -13,9 +13,10 @@ APK="M3U8小工具.apk"
 echo "[1/6] 解析器纯 Java 单测"
 rm -rf build-test && mkdir -p build-test
 javac -source 8 -target 8 -encoding UTF-8 -d build-test \
-    src/com/dsh/m3u8tool/M3u8Parser.java src/com/dsh/m3u8tool/HlsParser.java src/com/dsh/m3u8tool/HttpUtil.java src/com/dsh/m3u8tool/PlayProgress.java src/com/dsh/m3u8tool/TaskDedupe.java src/com/dsh/m3u8tool/PrefetchPlanner.java src/com/dsh/m3u8tool/VideoTransform.java tools/ParserTest.java tools/VideoTransformTest.java
+    src/com/dsh/m3u8tool/M3u8Parser.java src/com/dsh/m3u8tool/HlsParser.java src/com/dsh/m3u8tool/HttpUtil.java src/com/dsh/m3u8tool/PlayProgress.java src/com/dsh/m3u8tool/TaskDedupe.java src/com/dsh/m3u8tool/PrefetchPlanner.java src/com/dsh/m3u8tool/VideoTransform.java src/com/dsh/m3u8tool/ScreenshotGeometry.java tools/ParserTest.java tools/VideoTransformTest.java tools/ScreenshotGeometryTest.java
 java -cp build-test ParserTest
 java -cp build-test com.dsh.m3u8tool.VideoTransformTest
+java -cp build-test com.dsh.m3u8tool.ScreenshotGeometryTest
 
 echo "[2/6] 清理旧产物"
 rm -f "$APK" "$APK.idsig" ../M3U8小工具.apk
@@ -38,6 +39,7 @@ echo "$BADGE" | grep -q "uses-permission: name='android.permission.INTERNET'" ||
 echo "[6/6] 关键源码/资源检查"
 python3 tools/test_theme.py
 python3 tools/test_player_controls.py
+python3 tools/test_update_screenshot.py
 grep -q 'class MainActivity' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'PlayerActivity' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'setPlaybackParams' src/com/dsh/m3u8tool/PlayerActivity.java

@@ -1563,118 +1563,160 @@ public class PlayerActivity extends Activity {
         } catch (Exception ignore) {}
     }
 
+    private ScreenshotGeometry screenshotGeometry() {
+        if (videoViewport == null || video == null) return null;
+        int w = video.getWidth(), h = video.getHeight();
+        int viewportW = videoViewport.getWidth(), viewportH = videoViewport.getHeight();
+        if (w <= 0 || h <= 0 || viewportW <= 0 || viewportH <= 0) return null;
+        // Read the actual view transform at the moment of the button press, not a later
+        // geometry that may change while a frame is extracted or written in the background.
+        return new ScreenshotGeometry(viewportW, viewportH, w, h, video.getLeft(), video.getTop(),
+                video.getPivotX(), video.getPivotY(), video.getScaleX(), video.getScaleY(),
+                video.getTranslationX(), video.getTranslationY());
+    }
+
     private void takeScreenshot() {
         if ((!localMode && url == null) || !prepared) {
             toast("画面尚未准备好");
             return;
         }
+        final ScreenshotGeometry geometry = screenshotGeometry();
+        if (geometry == null) {
+            toast("画面尚未准备好");
+            return;
+        }
         if (hqScreenshot) {
-            final int pos = video.getCurrentPosition();
+            final int pos = Math.max(0, video.getCurrentPosition());
+            final String capturedPlayUrl = localPlayUrl;
+            final boolean capturedLocal = localMode;
+            final Uri capturedLocalUri = localUri;
+            final String capturedUrl = url;
+            final Map<String, String> capturedHeaders = new HashMap<>(headers);
             toast("正在提取原画帧…");
             try {
                 new Thread(new Runnable() {
                     @Override
                     public void run() {
                         Bitmap bmp = null;
-                        MediaMetadataRetriever r = new MediaMetadataRetriever();
+                        MediaMetadataRetriever r = null;
                         try {
-                            if (localPlayUrl != null) {
-                                r.setDataSource(localPlayUrl);
-                            } else if (localMode) {
-                                r.setDataSource(PlayerActivity.this, localUri);
+                            r = new MediaMetadataRetriever();
+                            if (capturedPlayUrl != null) {
+                                r.setDataSource(capturedPlayUrl);
+                            } else if (capturedLocal) {
+                                r.setDataSource(PlayerActivity.this, capturedLocalUri);
                             } else {
-                                r.setDataSource(url, headers);
+                                r.setDataSource(capturedUrl, capturedHeaders);
                             }
                             bmp = r.getFrameAtTime(pos * 1000L,
                                     MediaMetadataRetriever.OPTION_CLOSEST);
-                        } catch (Exception ignore) {
+                        } catch (Exception | OutOfMemoryError ignore) {
                         } finally {
-                            try { r.release(); } catch (Exception ignore) {}
+                            try { if (r != null) r.release(); } catch (Exception ignore) {}
                         }
-                        if (bmp != null && !destroyed) {
+                        if (destroyed) {
+                            if (bmp != null) bmp.recycle();
+                            return;
+                        }
+                        if (bmp != null) {
                             try {
-                                final String saved = saveScreenshot(bmp);
+                                final String saved = saveCapturedFrame(bmp, geometry, true);
                                 runOnUiThread(new Runnable() {
                                     @Override public void run() {
                                         if (!destroyed) toast("原画截图已保存：" + saved);
                                     }
                                 });
-                                bmp.recycle();
                                 return;
-                            } catch (final Exception e) {
-                                bmp.recycle();
-                                runOnUiThread(new Runnable() {
-                                    @Override public void run() {
-                                        if (!destroyed) toast("原画截图失败，改用屏幕截图");
-                                    }
-                                });
+                            } catch (Exception | OutOfMemoryError ignore) {
+                                // saveCapturedFrame owns and recycles the input bitmap.
                             }
                         }
                         runOnUiThread(new Runnable() {
                             @Override public void run() {
-                                if (!destroyed && !isFinishing()) pixelCopyScreenshot();
+                                if (!destroyed && !isFinishing()) {
+                                    toast("原画截图失败，改用屏幕截图");
+                                    // Preserve the click-time viewport for the fallback.
+                                    pixelCopyScreenshot(geometry);
+                                }
                             }
                         });
                     }
                 }, "hq-screenshot").start();
             } catch (Exception e) {
-                pixelCopyScreenshot();
+                pixelCopyScreenshot(geometry);
             }
             return;
         }
-        pixelCopyScreenshot();
+        pixelCopyScreenshot(geometry);
     }
 
-    private void pixelCopyScreenshot() {
-        final int w = video.getWidth();
-        final int h = video.getHeight();
-        if (w <= 0 || h <= 0) {
+    /** Save only the visible picture and its black margins; never sample overlay controls. */
+    private String saveCapturedFrame(Bitmap source, ScreenshotGeometry geometry,
+                                     boolean originalQuality) throws IOException {
+        Bitmap rendered = null;
+        try {
+            rendered = ScreenshotComposer.render(source, geometry, originalQuality);
+            return saveScreenshot(rendered);
+        } finally {
+            if (rendered != null && rendered != source) rendered.recycle();
+            source.recycle();
+        }
+    }
+
+    private void pixelCopyScreenshot(final ScreenshotGeometry geometry) {
+        if (destroyed || !prepared || video.getWidth() <= 0 || video.getHeight() <= 0) {
             toast("画面尚未准备好");
             return;
         }
+        Bitmap allocated = null;
         try {
-            final Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-            // 只截取视频 SurfaceView 的画面，不包含按钮、进度条等控件
+            allocated = Bitmap.createBitmap(geometry.videoW, geometry.videoH, Bitmap.Config.ARGB_8888);
+            final Bitmap bmp = allocated;
+            // Copy the undecorated video buffer. Scaling and clipping are reproduced
+            // separately when saving, so neither controls nor progress indicators appear.
             PixelCopy.request(video, bmp, new PixelCopy.OnPixelCopyFinishedListener() {
                 @Override
                 public void onPixelCopyFinished(int copyResult) {
-                    if (copyResult != PixelCopy.SUCCESS) {
+                    if (copyResult != PixelCopy.SUCCESS || destroyed) {
                         bmp.recycle();
-                        toast("截图失败（画面尚未就绪）");
+                        if (!destroyed) toast("截图失败（画面尚未就绪）");
                         return;
                     }
-                    new Thread(new Runnable() {
-                        @Override
-                        public void run() {
-                            try {
-                                final String saved = saveScreenshot(bmp);
-                                runOnUiThread(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        toast("截图已保存：" + saved);
-                                    }
-                                });
-                            } catch (final Exception e) {
-                                runOnUiThread(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        toast("截图失败：" + (e.getMessage() == null ? e.toString() : e.getMessage()));
-                                    }
-                                });
-                            } finally {
-                                bmp.recycle();
+                    try {
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    final String saved = saveCapturedFrame(bmp, geometry, false);
+                                    runOnUiThread(new Runnable() {
+                                        @Override public void run() {
+                                            if (!destroyed) toast("截图已保存：" + saved);
+                                        }
+                                    });
+                                } catch (final Exception | OutOfMemoryError e) {
+                                    runOnUiThread(new Runnable() {
+                                        @Override public void run() {
+                                            if (!destroyed) toast("截图失败：" + (e.getMessage() == null ? e.toString() : e.getMessage()));
+                                        }
+                                    });
+                                }
                             }
-                        }
-                    }, "screenshot-save").start();
+                        }, "screenshot-save").start();
+                    } catch (RuntimeException | OutOfMemoryError e) {
+                        bmp.recycle();
+                        toast("截图失败，请重试");
+                    }
                 }
             }, handler);
-        } catch (Exception e) {
+            allocated = null; // The callback owns the bitmap after a successful request.
+        } catch (Exception | OutOfMemoryError e) {
+            if (allocated != null) allocated.recycle();
             toast("截图失败：" + (e.getMessage() == null ? e.toString() : e.getMessage()));
         }
     }
 
     private String saveScreenshot(Bitmap bmp) throws IOException {
-        String name = "shot_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".png";
+        String name = "shot_" + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
         if (Build.VERSION.SDK_INT >= 29) {
             ContentResolver cr = getContentResolver();
             ContentValues v = new ContentValues();
