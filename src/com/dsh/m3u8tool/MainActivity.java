@@ -777,8 +777,7 @@ public class MainActivity extends Activity {
     private View buildUi() {
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
-        sv.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{C_BG, C_BG, 0xFF171132}));
+        sv.setBackground(UiTheme.background());
         sv.setClipToPadding(false);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -808,7 +807,7 @@ public class MainActivity extends Activity {
         versionView.setOnClickListener(checkUpdates);
         versionView.setContentDescription(versionView.getText() + "，检查更新");
         versionView.setPadding(dp(8), dp(2), dp(8), dp(2));
-        versionView.setBackground(round(C_BTN, 10, C_BORDER));
+        versionView.setBackground(UiTheme.button(this,C_BTN));
         LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         verLp.leftMargin = dp(8);
@@ -823,10 +822,12 @@ public class MainActivity extends Activity {
         LinearLayout sourceCard = new LinearLayout(this);
         sourceCard.setOrientation(LinearLayout.VERTICAL);
         sourceCard.setPadding(dp(14), dp(10), dp(14), dp(10));
-        sourceCard.setBackground(round(C_CARD, 22, C_BORDER));
+        sourceCard.setBackground(UiTheme.card(this,18,false,false));
         root.addView(sourceCard, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        sourceCard.addView(tv("链接解析", 17, C_TEXT, true));
+        TextView sourceTitle=tv("链接解析", 17, C_TEXT, true);
+        UiTheme.sectionTitle(sourceTitle,15);
+        sourceCard.addView(sourceTitle);
         TextView sourceHint = tv("视频页面 URL 或 m3u8 地址", 12, C_SUB, false);
         sourceHint.setPadding(0, dp(4), 0, dp(2));
         sourceCard.addView(sourceHint);
@@ -927,14 +928,16 @@ public class MainActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(C_CARD, 22, C_BORDER));
+        card.setBackground(UiTheme.card(this,18,false,false));
         card.setPadding(dp(14), dp(10), dp(14), dp(10));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cardLp.topMargin = dp(10);
         root.addView(card, cardLp);
 
-        card.addView(tv("解析结果", 17, C_TEXT, true));
+        TextView resultTitle=tv("解析结果",17,C_TEXT,true);
+        UiTheme.sectionTitle(resultTitle,15);
+        card.addView(resultTitle);
         resultView = tv("尚未解析", 14, C_DIM, false);
         resultView.setTextIsSelectable(true);
         resultView.setLineSpacing(dp(4), 1.0f);
@@ -982,12 +985,13 @@ public class MainActivity extends Activity {
         LinearLayout settings = new LinearLayout(this);
         settings.setOrientation(LinearLayout.VERTICAL);
         settings.setPadding(dp(14), dp(10), dp(14), dp(10));
-        settings.setBackground(round(C_CARD, 22, C_BORDER));
+        settings.setBackground(UiTheme.card(this,18,false,false));
         LinearLayout.LayoutParams settingsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         settingsLp.topMargin = dp(10);
         root.addView(settings, settingsLp);
         TextView settingsTitle = tv("下载设置", 17, C_TEXT, true);
+        UiTheme.sectionTitle(settingsTitle,15);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         stLp.topMargin = 0;
@@ -1056,7 +1060,7 @@ public class MainActivity extends Activity {
 
         LinearLayout tipsBox = new LinearLayout(this);
         tipsBox.setOrientation(LinearLayout.VERTICAL);
-        tipsBox.setBackground(round(C_INPUT, 12, C_BORDER));
+        tipsBox.setBackground(UiTheme.card(this,16,false,false));
         tipsBox.setPadding(dp(12), dp(10), dp(12), dp(10));
         TextView tips = tv("提示\n• 解析到多个地址时可选择\n• 播放与下载自动携带页面 Cookie / Referer\n• 下载任务可暂停、继续，长按任务名复制原始链接，关闭软件后仍会保留\n• 播放页左侧可切换倍速、原画截图和锁定",
                 11.5f, C_DIM, false);
@@ -1070,7 +1074,7 @@ public class MainActivity extends Activity {
         LinearLayout aboutBox = new LinearLayout(this);
         aboutBox.setOrientation(LinearLayout.VERTICAL);
         aboutBox.setPadding(dp(14), dp(12), dp(14), dp(12));
-        aboutBox.setBackground(round(C_CARD, 14, C_BORDER));
+        aboutBox.setBackground(UiTheme.card(this,16,false,false));
         TextView aboutTitle = tv("关于 M3U8小工具（Android）", 12.5f, C_TEXT, true);
         aboutBox.addView(aboutTitle);
         TextView aboutInfo = tv("版本 v" + (version == null ? "" : version)
@@ -1100,7 +1104,7 @@ public class MainActivity extends Activity {
         devRow.addView(aboutLink);
         aboutBox.addView(devRow);
         TextView checkApp = tv("检查更新", 13, UiTheme.CYAN, true);
-        checkApp.setBackground(round(C_BTN, 10, C_BORDER));
+        checkApp.setBackground(UiTheme.button(this,C_BTN));
         checkApp.setGravity(Gravity.CENTER);
         checkApp.setMinHeight(dp(37));
         checkApp.setOnClickListener(checkUpdates);
@@ -1700,7 +1704,7 @@ public class MainActivity extends Activity {
             statusView.setText("下载任务已删除");
             if (wasActive) toast("已删除任务");
         } else if (s.finished) {
-            statusView.setTextColor(0xFF7CE38B);
+            statusView.setTextColor(UiTheme.SUCCESS);
             statusView.setText("已保存：" + s.savedPath + "（最终大小 " + formatSize(s.savedSize) + "）");
             if (wasActive) toast("下载完成");
         } else if (s.cancelled) {
@@ -1708,7 +1712,7 @@ public class MainActivity extends Activity {
             statusView.setText("已取消下载");
             if (wasActive) toast("已取消");
         } else {
-            statusView.setTextColor(0xFFFF6B6B);
+            statusView.setTextColor(UiTheme.DANGER);
             statusView.setText("下载失败：" + (s.error == null ? "未知错误" : s.error));
             if (wasActive) toast("下载失败");
         }
@@ -1817,7 +1821,7 @@ public class MainActivity extends Activity {
                 pb.setMax(100);
                 pb.setProgress(pct);
                 pb.setProgressTintList(ColorStateList.valueOf(UiTheme.CYAN));
-                pb.setProgressBackgroundTintList(ColorStateList.valueOf(0x5949668A));
+                pb.setProgressBackgroundTintList(ColorStateList.valueOf(UiTheme.TRACK));
                 LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(4));
                 plp.bottomMargin = dp(8);
@@ -1932,7 +1936,7 @@ public class MainActivity extends Activity {
     private int taskInfoColor(DownloadCenter.TaskInfo t) {
         if (DownloadCenter.STATE_QUEUED.equals(t.state)) return C_DIM;
         if (DownloadCenter.STATE_DOWNLOADING.equals(t.state)) return UiTheme.CYAN;
-        if (DownloadCenter.STATE_COMPLETED.equals(t.state)) return 0xFF7CE38B;
+        if (DownloadCenter.STATE_COMPLETED.equals(t.state)) return UiTheme.SUCCESS;
         if (DownloadCenter.STATE_ERROR.equals(t.state)) return C_DANGER;
         return C_SUB;
     }
@@ -2014,7 +2018,7 @@ public class MainActivity extends Activity {
         tip.setTextColor(C_TEXT);
         tip.setTextSize(12.5f);
         tip.setPadding(dp(10), dp(7), dp(10), dp(7));
-        tip.setBackground(round(C_CARD, 10, C_BORDER));
+        tip.setBackground(UiTheme.card(this,12,true,false));
         tip.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.78f));
         final PopupWindow popup = new PopupWindow(tip, ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, true);
@@ -2041,8 +2045,10 @@ public class MainActivity extends Activity {
         DialogSkin.addTitle(this,dialog,panel,"单任务并发","当前 "+task.concurrency+" 路");
         TextView sub = tv("只影响当前任务；正在下载时会从已有缓存继续。", 12, C_SUB, false);
         sub.setLineSpacing(dp(3), 1.0f);
-        sub.setPadding(0, dp(6), 0, dp(8));
-        panel.addView(sub);
+        sub.setPadding(dp(10),dp(8),dp(10),dp(8));
+        sub.setBackground(UiTheme.card(this,12,true,false));
+        LinearLayout.LayoutParams subLp=new LinearLayout.LayoutParams(-1,-2);subLp.topMargin=dp(10);subLp.bottomMargin=dp(10);
+        panel.addView(sub,subLp);
         for (int row = 0; row < 2; row++) {
             LinearLayout line = new LinearLayout(this);
             line.setOrientation(LinearLayout.HORIZONTAL);
@@ -2081,8 +2087,10 @@ public class MainActivity extends Activity {
         DialogSkin.addTitle(this,dialog,panel,"删除任务",null);
         TextView msg = tv("删除该下载任务及其未完成的分片缓存？\n已合并完成的视频文件不会删除。", 13, C_SUB, false);
         msg.setLineSpacing(dp(4), 1.0f);
-        msg.setPadding(0, dp(6), 0, dp(10));
-        panel.addView(msg);
+        msg.setPadding(dp(12),dp(10),dp(12),dp(10));
+        msg.setBackground(UiTheme.card(this,14,true,false));
+        LinearLayout.LayoutParams msgLp=new LinearLayout.LayoutParams(-1,-2);msgLp.topMargin=dp(10);msgLp.bottomMargin=dp(10);
+        panel.addView(msg,msgLp);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.END);
@@ -2095,7 +2103,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(88), ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.rightMargin = dp(8);
         row.addView(cancel, clp);
-        Button ok = mkBtn("删除", 0xFF9C3E59);
+        Button ok = mkBtn("删除", UiTheme.DANGER_SURFACE);
         ok.setTextSize(13);
         ok.setTextColor(C_DANGER);
         ok.setBackground(DialogSkin.action(this,false,true));
@@ -2126,13 +2134,17 @@ public class MainActivity extends Activity {
         DialogSkin.addTitle(this,dialog,panel,title,null);
         if (versions != null) {
             TextView badge = tv(versions, 15, UiTheme.CYAN, true);
-            badge.setPadding(0, dp(8), 0, 0);
-            panel.addView(badge);
+            badge.setPadding(dp(10),dp(8),dp(10),dp(8));
+            badge.setBackground(UiTheme.card(this,12,true,true));
+            LinearLayout.LayoutParams badgeLp=new LinearLayout.LayoutParams(-1,-2);badgeLp.topMargin=dp(10);
+            panel.addView(badge,badgeLp);
         }
         TextView msg = tv(message, 13, C_SUB, false);
         msg.setLineSpacing(dp(4), 1f);
-        msg.setPadding(0, dp(6), 0, dp(12));
-        panel.addView(msg);
+        msg.setPadding(dp(12),dp(10),dp(12),dp(10));
+        msg.setBackground(UiTheme.card(this,14,true,false));
+        LinearLayout.LayoutParams msgLp=new LinearLayout.LayoutParams(-1,-2);msgLp.topMargin=dp(10);msgLp.bottomMargin=dp(10);
+        panel.addView(msg,msgLp);
         LinearLayout row = new LinearLayout(this);
         Button cancel = mkBtn(later, C_BTN);
         Button ok = mkBtn(confirm, C_ACCENT);

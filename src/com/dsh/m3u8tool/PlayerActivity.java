@@ -648,8 +648,7 @@ public class PlayerActivity extends Activity {
     private TextView mkButton(String text, float sizeSp) {
         TextView b = mkText(text, sizeSp, Color.WHITE, true);
         b.setMinHeight(dp(28));
-        GradientDrawable shape = round(0xB3202E50, 10);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape, null));
+        b.setBackground(UiTheme.action(this,UiTheme.BUTTON,true));
         b.setClickable(true);
         b.setFocusable(true);
         return b;
@@ -779,7 +778,7 @@ public class PlayerActivity extends Activity {
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(0xB3090E23);
+        topBar.setBackground(UiTheme.playerBar(false));
         topBar.setPadding(dp(8), dp(4), dp(8), dp(4));
         TextView closeBtn = mkText("✕", 18, Color.WHITE, true);
         closeBtn.setOnClickListener(new View.OnClickListener() {
@@ -834,10 +833,7 @@ public class PlayerActivity extends Activity {
 
         // 中间播放/暂停
         playBtn = mkText("▶", 38, Color.WHITE, false);
-        GradientDrawable pg = new GradientDrawable();
-        pg.setShape(GradientDrawable.OVAL);
-        pg.setColor(0x80000000);
-        playBtn.setBackground(pg);
+        playBtn.setBackground(UiTheme.playCircle(this));
         playBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -851,12 +847,12 @@ public class PlayerActivity extends Activity {
         // 底栏
         LinearLayout bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
-        bottomBar.setBackgroundColor(0xB3090E23);
+        bottomBar.setBackground(UiTheme.playerBar(true));
         bottomBar.setPadding(dp(12), dp(6), dp(12), dp(8));
 
         // 拖动预览小窗
         previewBox = new FrameLayout(this);
-        previewBox.setBackground(round(0xCC000000, 8));
+        previewBox.setBackground(UiTheme.hud(this,8));
         previewBox.setVisibility(View.GONE);
         ImageView pv = new ImageView(this);
         pv.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -864,7 +860,7 @@ public class PlayerActivity extends Activity {
         previewBox.addView(pv, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         previewTime = mkText("00:00", 11, Color.WHITE, true);
-        previewTime.setBackgroundColor(0x80000000);
+        previewTime.setBackground(UiTheme.hud(this,5));
         previewTime.setPadding(dp(4), 0, dp(4), 0);
         FrameLayout.LayoutParams ptlp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(20));
@@ -1020,7 +1016,7 @@ public class PlayerActivity extends Activity {
 
         // 手势提示 HUD
         hud = mkText("", 14, Color.WHITE, true);
-        hud.setBackground(round(0xCC000000, 10));
+        hud.setBackground(UiTheme.hud(this,10));
         hud.setPadding(dp(14), dp(8), dp(14), dp(8));
         hud.setVisibility(View.GONE);
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
@@ -1703,8 +1699,10 @@ public class PlayerActivity extends Activity {
         actions.add(1);
         labels.add("选择其他文件夹…");
         actions.add(2);
-        new AlertDialog.Builder(this).setTitle("选择导出位置")
-                .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+        int[] folderIcons=new int[labels.size()];
+        java.util.Arrays.fill(folderIcons,DialogSkin.FOLDER);
+        DialogSkin.choices(this,"选择导出位置","保存合并后的视频",labels.toArray(new String[0]),null,folderIcons,
+                new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
                         int act = actions.get(which);
@@ -1712,7 +1710,7 @@ public class PlayerActivity extends Activity {
                         else if (act == 1) startExportTo(null);
                         else chooseExportFolder();
                     }
-                }).show();
+                });
     }
 
     private void chooseExportFolder() {

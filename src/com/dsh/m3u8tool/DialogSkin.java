@@ -26,21 +26,12 @@ final class DialogSkin {
         return v;
     }
 
-    /** Lightly tinted glass cards, with no opaque dialog shell. */
+    /** Dialogs deliberately reuse home card/control tokens with translucent fill. */
     static Drawable glass(Context c,boolean active){
-        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                active?new int[]{0xE0203754,0xC8192348}:new int[]{0xD51C2943,0xBA111C32});
-        g.setCornerRadius(dp(c,15));
-        g.setStroke(dp(c,1),active?0xA878BFE8:0x624E6A93);
-        return g;
+        return UiTheme.card(c,16,true,active);
     }
     static Drawable action(Context c,boolean active,boolean danger){
-        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                active?new int[]{0xE03579B8,0xE0534BCD}
-                :danger?new int[]{0x522F263F,0x352A2036}:new int[]{0x752B3A58,0x60212D47});
-        g.setCornerRadius(dp(c,10));
-        g.setStroke(dp(c,1),active?0xCC7CA8F4:danger?0x506D4862:0x70435B81);
-        return new RippleDrawable(ColorStateList.valueOf(0x337CD9EE),g,null);
+        return UiTheme.action(c,danger?UiTheme.DANGER_SURFACE:active?UiTheme.ACCENT:UiTheme.BUTTON,true);
     }
 
     static Dialog create(Activity a){
@@ -66,7 +57,7 @@ final class DialogSkin {
         if(w!=null){
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(.85f);
+            w.setDimAmount(UiTheme.DIALOG_DIM);
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
         }
     }
@@ -158,10 +149,10 @@ final class DialogSkin {
         LinearLayout row=new LinearLayout(c);row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(c,12),dp(c,10),dp(c,12),dp(c,10));
-        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x337CD9EE),glass(c,featured),null));
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(UiTheme.RIPPLE),glass(c,featured),null));
         LinearLayout skull=new LinearLayout(c);
         skull.setGravity(Gravity.CENTER);
-        skull.setBackground(UiTheme.surface(c,0x70435C8C,11,0x555C80B4));
+        skull.setBackground(UiTheme.iconTile(c));
         skull.addView(new ChoiceIcon(c,icon),new LinearLayout.LayoutParams(dp(c,23),dp(c,23)));
         row.addView(skull,new LinearLayout.LayoutParams(dp(c,39),dp(c,39)));
         LinearLayout lines=new LinearLayout(c);lines.setOrientation(LinearLayout.VERTICAL);

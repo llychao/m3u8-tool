@@ -35,6 +35,7 @@ echo "$BADGE" | grep -q "versionCode='54'" || { echo "versionCode 错误"; exit 
 echo "$BADGE" | grep -q "uses-permission: name='android.permission.INTERNET'" || { echo "缺少 INTERNET 权限"; exit 1; }
 
 echo "[6/6] 关键源码/资源检查"
+python3 tools/test_theme.py
 grep -q 'class MainActivity' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'PlayerActivity' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'setPlaybackParams' src/com/dsh/m3u8tool/PlayerActivity.java
