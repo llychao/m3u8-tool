@@ -1,4 +1,4 @@
-"""Guard the resource/native palette and readable text; no emulator or signing key needed."""
+"""Guard the restored opaque theme, compact chooser and unchanged home geometry."""
 from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
@@ -6,31 +6,26 @@ import xml.etree.ElementTree as ET
 ROOT=Path(__file__).resolve().parents[1]
 src=(ROOT/"src/com/dsh/m3u8tool/UiTheme.java").read_text()
 palette={key:int(value,16) for key,value in re.findall(r"static final int ([A-Z_]+)\s*=\s*0x([0-9A-Fa-f]{8});",src)}
-colors={x.attrib["name"]:int(x.text.lstrip("#"),16) for x in ET.parse(ROOT/"res/values/theme_colors.xml").getroot()}
-for resource,key in {"theme_bg":"BG","theme_card":"CARD","theme_text":"TEXT","theme_sub":"SUB","theme_cyan":"CYAN","theme_ripple":"RIPPLE"}.items():
-    expected=palette[key] if key=="RIPPLE" else palette[key]&0xFFFFFF
-    assert colors[resource]==expected,(resource,key)
-for resource,key,opacity in (("theme_glass_top","CARD_TOP",225),("theme_glass_bottom","CARD_BOTTOM",210),("theme_glass_border","BORDER",180)):
-    assert colors[resource]==((palette[key]&0xFFFFFF)|(opacity<<24)),resource
-
-def luminance(c):
-    channels=[((c>>s)&255)/255 for s in (16,8,0)]
-    channels=[x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4 for x in channels]
-    return sum(a*b for a,b in zip(channels,(.2126,.7152,.0722)))
-
-def contrast(a,b):
-    low,high=sorted((luminance(a),luminance(b)))
-    return (high+.05)/(low+.05)
-
-for color in ("TEXT","SUB","DIM","CYAN"):
-    for background in ("BG","CARD_TOP","CARD","INPUT","BUTTON"):
-        assert contrast(palette[color],palette[background])>=4.5,(color,background)
-for color in ("ACCENT_START","ACCENT","ACCENT_END"):
-    assert contrast(0xFFFFFF,palette[color])>=4.5,color
+assert palette["BG"]==0xFF090E23 and palette["CARD"]==0xFF131D37
+styles=ET.parse(ROOT/"res/values/styles.xml").getroot()
+for name in ("android:windowBackground","android:statusBarColor","android:navigationBarColor"):
+    assert styles.find(f"./style[@name='AppTheme']/item[@name='{name}']").text=="#090E23"
+gradient=ET.parse(ROOT/"res/drawable/dialog_bg.xml").getroot().find("gradient")
+ns="{http://schemas.android.com/apk/res/android}"
+assert gradient.attrib[ns+"startColor"]=="#192742"
+assert gradient.attrib[ns+"endColor"]=="#181B3A"
 main=(ROOT/"src/com/dsh/m3u8tool/MainActivity.java").read_text()
 for card in ("sourceCard","card","settings"):
     assert f"{card}.setPadding(dp(14), dp(10), dp(14), dp(10));" in main,card
-assert "heightPixels * 0.5f" in main,"download dialog must retain half-screen height"
+assert "heightPixels * 0.5f" in main
+assert "panel.setBackground(round(C_CARD, 20, C_BORDER))" in main
+assert main.count("DialogSkin.choices(")==4
 dialog=(ROOT/"src/com/dsh/m3u8tool/DialogSkin.java").read_text()
-assert "UiTheme.card(c,16,true,active)" in dialog and "panel.setBackgroundColor(Color.TRANSPARENT)" in dialog
-print("Theme palette, contrast, home card padding and half-screen dialog verified.")
+for pattern in ("panel.setBackground(UiTheme.surface(a,UiTheme.CARD,20,UiTheme.BORDER))",
+                "row.setMinimumHeight(dp(a,44))","row.setPadding(dp(a,10),dp(a,5),dp(a,10),dp(a,5))",
+                "heightPixels*.50f","View.MeasureSpec.AT_MOST","d.setCanceledOnTouchOutside(true)",
+                "d.dismiss();selected.onClick(d,choice);"):
+    assert pattern in dialog,pattern
+assert "panel.setBackgroundColor(Color.TRANSPARENT)" not in dialog
+assert "->" not in dialog and "::" not in dialog
+print("Original opaque theme, home geometry, half-screen downloads and compact local selector verified.")

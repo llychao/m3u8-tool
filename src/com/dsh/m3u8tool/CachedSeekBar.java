@@ -17,8 +17,8 @@ import java.util.List;
  */
 public final class CachedSeekBar extends SeekBar {
 
-    private static final int TRACK_COLOR = UiTheme.TRACK;
-    private static final int CACHE_COLOR = UiTheme.SUCCESS;
+    private static final int TRACK_COLOR = 0x55FFFFFF;
+    private static final int CACHE_COLOR = 0xFF2FC46B;
     private static final int PLAYED_COLOR = UiTheme.CYAN;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();

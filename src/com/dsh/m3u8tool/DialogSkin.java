@@ -4,117 +4,68 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
-import android.content.res.ColorStateList;
-import android.graphics.*;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.text.TextUtils;
-import android.view.*;
-import android.widget.*;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
-/** Shared transparent dialog surface. The actual controls remain inside the centered panel. */
+/** Compact, opaque chooser for local playback only. */
 final class DialogSkin {
-    static final int FILE=0,FOLDER=1,MERGE=2,QUEUE=3,LINK=4,PLAY=5;
+    static final int FILE=0,FOLDER=1,MERGE=2,QUEUE=3,PLAY=5;
     private static int dp(Context c,float n){return UiTheme.dp(c,n);}
-    static TextView text(Context c,String value,float sp,int color,boolean bold){
+    private static TextView text(Context c,String value,float sp,int color,boolean bold){
         TextView v=new TextView(c);
-        v.setText(value);v.setTextSize(sp);v.setTextColor(color);v.setIncludeFontPadding(false);
+        v.setText(value);
+        v.setTextSize(sp);
+        v.setTextColor(color);
         v.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));
         return v;
     }
 
-    /** Dialogs deliberately reuse home card/control tokens with translucent fill. */
-    static Drawable glass(Context c,boolean active){
-        return UiTheme.card(c,16,true,active);
-    }
-    static Drawable action(Context c,boolean active,boolean danger){
-        return UiTheme.action(c,danger?UiTheme.DANGER_SURFACE:active?UiTheme.ACCENT:UiTheme.BUTTON,true);
-    }
-
-    static Dialog create(Activity a){
-        Dialog d=new Dialog(a);
+    static void choices(final Activity a,String title,String subtitle,String[] names,
+                        int[] icons,final DialogInterface.OnClickListener selected){
+        final Dialog d=new Dialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        return d;
-    }
-
-    /** Keep the caller's exact panel bounds; taps outside dismiss, inside gestures do not. */
-    static void show(Activity a,final Dialog d,View panel,int width,int height){
-        FrameLayout overlay=new FrameLayout(a);
-        overlay.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { d.dismiss(); }
-        });
-        panel.setBackgroundColor(Color.TRANSPARENT);
-        panel.setClickable(true);
-        overlay.addView(panel,new FrameLayout.LayoutParams(width,height,Gravity.CENTER));
-        d.setContentView(overlay);
-        d.setCancelable(true);
-        d.setCanceledOnTouchOutside(true);
-        d.show();
-        Window w=d.getWindow();
-        if(w!=null){
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(UiTheme.DIALOG_DIM);
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
-        }
-    }
-
-    static LinearLayout panel(Activity a){
-        LinearLayout p=new LinearLayout(a);
-        p.setOrientation(LinearLayout.VERTICAL);
-        p.setPadding(dp(a,14),dp(a,12),dp(a,14),dp(a,12));
-        return p;
-    }
-
-    static final class Header {
-        final LinearLayout row;
-        final TextView subtitle;
-        Header(LinearLayout row,TextView subtitle){this.row=row;this.subtitle=subtitle;}
-    }
-    static Header header(Activity a,final Dialog dialog,String title,String subtitle){
-        LinearLayout row=new LinearLayout(a);
-        row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout heading=new LinearLayout(a);
-        heading.setOrientation(LinearLayout.VERTICAL);
-        TextView label=text(a,title,19,UiTheme.TEXT,true);
-        label.setGravity(Gravity.CENTER_VERTICAL);
-        heading.addView(label,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout panel=new LinearLayout(a);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(a,16),dp(a,8),dp(a,16),dp(a,10));
+        // Opaque midnight surface: only the rounded window corners are transparent.
+        panel.setBackground(UiTheme.surface(a,UiTheme.CARD,20,UiTheme.BORDER));
+        LinearLayout header=new LinearLayout(a);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setMinimumHeight(dp(a,44));
+        TextView label=text(a,title,18,UiTheme.TEXT,true);
         if(Build.VERSION.SDK_INT>=28)label.setAccessibilityHeading(true);
-        TextView sub=text(a,subtitle==null?"":subtitle,11,UiTheme.SUB,false);
-        sub.setPadding(0,dp(a,4),0,0);
-        sub.setVisibility(subtitle==null||subtitle.isEmpty()?View.GONE:View.VISIBLE);
-        heading.addView(sub,new LinearLayout.LayoutParams(-1,-2));
-        View mark=new View(a);mark.setBackground(UiTheme.surface(a,UiTheme.CYAN,2,0));
-        LinearLayout.LayoutParams mlp=new LinearLayout.LayoutParams(dp(a,3),dp(a,24));
-        mlp.rightMargin=dp(a,10);row.addView(mark,mlp);
-        row.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        TextView close=text(a,"关闭  ×",12,UiTheme.SUB,true);
+        header.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+        if(subtitle!=null&&!subtitle.isEmpty()){
+            TextView detail=text(a,subtitle,12,UiTheme.SUB,false);
+            detail.setPadding(dp(a,6),0,dp(a,8),0);
+            header.addView(detail,new LinearLayout.LayoutParams(-2,-2));
+        }
+        TextView close=text(a,"×",24,UiTheme.SUB,false);
         close.setGravity(Gravity.CENTER);
-        close.setBackground(action(a,false,false));
-        close.setPadding(dp(a,10),dp(a,7),dp(a,10),dp(a,7));
-        close.setMinHeight(dp(a,32));
+        close.setMinimumHeight(dp(a,44));
         close.setContentDescription("关闭弹窗");
-        close.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dialog.dismiss(); }
+        close.setBackground(UiTheme.button(a,UiTheme.INPUT));
+        close.setOnClickListener(new View.OnClickListener(){
+            @Override public void onClick(View v){d.dismiss();}
         });
-        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);cp.leftMargin=dp(a,8);
-        row.addView(close,cp);
-        return new Header(row,sub);
-    }
+        header.addView(close,new LinearLayout.LayoutParams(dp(a,44),-2));
+        panel.addView(header,new LinearLayout.LayoutParams(-1,-2));
 
-    static void addTitle(Activity a,Dialog d,LinearLayout p,String title,String subtitle){
-        p.addView(header(a,d,title,subtitle).row,new LinearLayout.LayoutParams(-1,-2));
-    }
-
-    static Dialog choices(final Activity a,String title,String subtitle,String[] names,
-                          String[] descriptions,int[] icons,final DialogInterface.OnClickListener selected){
-        final Dialog d=create(a);
-        LinearLayout p=panel(a);
-        addTitle(a,d,p,title,subtitle);
-        final int maxHeight=Math.round(a.getResources().getDisplayMetrics().heightPixels*.60f);
+        final int maxHeight=Math.round(a.getResources().getDisplayMetrics().heightPixels*.50f);
         ScrollView scroll=new ScrollView(a){
             @Override protected void onMeasure(int ws,int hs){
                 int max=View.MeasureSpec.getMode(hs)==View.MeasureSpec.UNSPECIFIED?maxHeight:
@@ -122,78 +73,88 @@ final class DialogSkin {
                 super.onMeasure(ws,View.MeasureSpec.makeMeasureSpec(max,View.MeasureSpec.AT_MOST));
             }
         };
-        scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
-        LinearLayout list=new LinearLayout(a);list.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout list=new LinearLayout(a);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setBackground(UiTheme.surface(a,UiTheme.INPUT,12,UiTheme.BORDER));
         for(int i=0;i<names.length;i++){
             final int choice=i;
             int icon=icons!=null&&i<icons.length?icons[i]:FILE;
-            String detail=descriptions!=null&&i<descriptions.length?descriptions[i]:"";
-            View row=choiceRow(a,names[i],detail,icon,i==0&&descriptions!=null);
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { d.dismiss();selected.onClick(d,choice); }
-            });
+            if(i>0){
+                View divider=new View(a);
+                divider.setBackgroundColor(UiTheme.BORDER);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(a,1));
+                lp.leftMargin=dp(a,40);lp.rightMargin=dp(a,10);
+                list.addView(divider,lp);
+            }
+            LinearLayout row=new LinearLayout(a);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(a,44));
+            row.setPadding(dp(a,10),dp(a,5),dp(a,10),dp(a,5));
+            android.util.TypedValue selectable=new android.util.TypedValue();
+            if(a.getTheme().resolveAttribute(android.R.attr.selectableItemBackground,selectable,true)
+                    &&selectable.resourceId!=0)row.setBackgroundResource(selectable.resourceId);
+            row.addView(new ChoiceIcon(a,icon),new LinearLayout.LayoutParams(dp(a,20),dp(a,20)));
+            TextView name=text(a,names[i],15,UiTheme.TEXT,false);
+            name.setMaxLines(2);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams nameLp=new LinearLayout.LayoutParams(0,-2,1);
+            nameLp.leftMargin=dp(a,10);
+            row.addView(name,nameLp);
+            TextView arrow=text(a,"›",19,UiTheme.DIM,false);
+            arrow.setPadding(dp(a,8),0,0,0);
+            row.addView(arrow,new LinearLayout.LayoutParams(-2,-2));
+            row.setContentDescription(names[i]);
             row.setFocusable(true);
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
-            if(i>0)lp.topMargin=dp(a,7);list.addView(row,lp);
+            row.setOnClickListener(new View.OnClickListener(){
+                @Override public void onClick(View v){d.dismiss();selected.onClick(d,choice);}
+            });
+            list.addView(row,new LinearLayout.LayoutParams(-1,-2));
         }
         scroll.addView(list,new ScrollView.LayoutParams(-1,-2));
-        LinearLayout.LayoutParams slp=new LinearLayout.LayoutParams(-1,-2);
-        slp.topMargin=dp(a,12);p.addView(scroll,slp);
-        int width=Math.min(dp(a,460),Math.round(a.getResources().getDisplayMetrics().widthPixels*.92f));
-        show(a,d,p,width,ViewGroup.LayoutParams.WRAP_CONTENT);
-        return d;
-    }
-
-    private static View choiceRow(Context c,String name,String description,int icon,boolean featured){
-        LinearLayout row=new LinearLayout(c);row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(c,12),dp(c,10),dp(c,12),dp(c,10));
-        row.setBackground(new RippleDrawable(ColorStateList.valueOf(UiTheme.RIPPLE),glass(c,featured),null));
-        LinearLayout skull=new LinearLayout(c);
-        skull.setGravity(Gravity.CENTER);
-        skull.setBackground(UiTheme.iconTile(c));
-        skull.addView(new ChoiceIcon(c,icon),new LinearLayout.LayoutParams(dp(c,23),dp(c,23)));
-        row.addView(skull,new LinearLayout.LayoutParams(dp(c,39),dp(c,39)));
-        LinearLayout lines=new LinearLayout(c);lines.setOrientation(LinearLayout.VERTICAL);
-        TextView title=text(c,name,14,UiTheme.TEXT,true);
-        title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
-        lines.addView(title,new LinearLayout.LayoutParams(-1,-2));
-        if(description!=null&&!description.isEmpty()){
-            TextView desc=text(c,description,11.5f,UiTheme.SUB,false);
-            desc.setPadding(0,dp(c,4),0,0);lines.addView(desc,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout.LayoutParams listLp=new LinearLayout.LayoutParams(-1,-2);
+        listLp.topMargin=dp(a,6);
+        panel.addView(scroll,listLp);
+        d.setContentView(panel);
+        d.setCancelable(true);
+        d.setCanceledOnTouchOutside(true);
+        d.show();
+        Window w=d.getWindow();
+        if(w!=null){
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(.68f);
+            int width=Math.min(dp(a,420),Math.round(a.getResources().getDisplayMetrics().widthPixels*.90f));
+            w.setLayout(width,ViewGroup.LayoutParams.WRAP_CONTENT);
         }
-        LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(0,-2,1);tlp.leftMargin=dp(c,11);
-        row.addView(lines,tlp);
-        TextView chevron=text(c,"›",21,UiTheme.CYAN,false);
-        chevron.setPadding(dp(c,8),0,0,0);row.addView(chevron);
-        return row;
     }
 
     private static final class ChoiceIcon extends View {
         private final int kind;
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         ChoiceIcon(Context c,int kind){super(c);this.kind=kind;}
-        @Override protected void onDraw(Canvas canvas){
-            super.onDraw(canvas);
-            canvas.save();canvas.scale(getWidth()/24f,getHeight()/24f);
-            p.setColor(UiTheme.CYAN);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.6f);
+        @Override protected void onDraw(Canvas c){
+            super.onDraw(c);
+            c.save();
+            c.scale(getWidth()/24f,getHeight()/24f);
+            p.setColor(UiTheme.CYAN);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.7f);
             p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
             Path path=new Path();
             if(kind==FOLDER){
                 path.moveTo(3,6);path.lineTo(9,6);path.lineTo(11,8);path.lineTo(21,8);
-                path.lineTo(21,19);path.lineTo(3,19);path.close();canvas.drawPath(path,p);
+                path.lineTo(21,19);path.lineTo(3,19);path.close();c.drawPath(path,p);
             }else if(kind==MERGE||kind==QUEUE){
-                canvas.drawRoundRect(4,4,20,20,3,3,p);
-                canvas.drawLine(7,8,17,8,p);canvas.drawLine(7,12,17,12,p);canvas.drawLine(7,16,12,16,p);
-            }else if(kind==LINK){
-                canvas.drawRoundRect(3,8,14,16,4,4,p);canvas.drawRoundRect(10,8,21,16,4,4,p);
-                canvas.drawLine(8,12,16,12,p);
+                c.drawRoundRect(4,4,20,20,3,3,p);
+                c.drawLine(7,8,17,8,p);c.drawLine(7,12,17,12,p);c.drawLine(7,16,12,16,p);
+            }else if(kind==FILE){
+                path.moveTo(6,3);path.lineTo(14,3);path.lineTo(19,8);
+                path.lineTo(19,21);path.lineTo(6,21);path.close();c.drawPath(path,p);
+                c.drawLine(14,3,14,8,p);c.drawLine(14,8,19,8,p);
             }else{
-                canvas.drawRoundRect(3,5,21,19,3,3,p);
-                path.moveTo(10,9);path.lineTo(15,12);path.lineTo(10,15);path.close();canvas.drawPath(path,p);
+                c.drawRoundRect(3,5,21,19,3,3,p);
+                path.moveTo(10,9);path.lineTo(15,12);path.lineTo(10,15);path.close();c.drawPath(path,p);
             }
-            canvas.restore();
+            c.restore();
         }
     }
 }
