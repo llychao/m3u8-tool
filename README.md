@@ -49,7 +49,7 @@
 ## 打包信息
 
 - 应用包名：`com.dsh.m3u8tool`
-- 当前版本：v2.41（versionCode 52）
+- 当前版本：v2.43（versionCode 54）
 - 构建产物：`M3U8小工具.apk`
 - 编译：`javac` 后使用 **R8 --release 裁剪与混淆**，保留 `MainActivity`、`PlayerActivity` 清单组件和崩溃行号信息；保留规则见 `proguard-rules.pro`
 - 混淆映射：`build/mapping.txt`（每次构建自动生成，用于还原崩溃堆栈）
@@ -75,3 +75,7 @@ bash test.sh    # 解析器单测 + 重新构建 + 签名/权限检查
 主界面、播放器控件与弹窗统一为午夜蓝 / 青紫配色。
 
 推送 `v*` tag 后，GitHub Actions 自动测试、构建并发布 APK。首次需配置固定签名 Secret，详细步骤见 [发布说明](docs/releasing.md)。v2.39 使用新固定证书，旧版用户需卸载安装；之后沿用同一证书覆盖升级。
+
+### 手动发布 APK
+
+打开 [Manual Release APK](https://github.com/llychao/m3u8-tool/actions/workflows/manual-release.yml)，点击 **Run workflow**。默认从 main 构建，也可填写其他分支或 tag。留空版本参数自动递增；勾选 dry_run 仅生成签名 APK artifact，不发布。始终复用原签名、核对上一正式 APK 与 versionCode，不修改源码分支。

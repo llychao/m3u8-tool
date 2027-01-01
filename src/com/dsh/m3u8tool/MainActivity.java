@@ -2,7 +2,6 @@ package com.dsh.m3u8tool;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -118,6 +117,7 @@ public class MainActivity extends Activity {
     private DownloadCenter.Listener downloadListener;
     private DownloadCenter.TaskListener taskListener;
     private Dialog taskDialog;
+    private TextView taskCountView;
     private LinearLayout taskListBox;
     private ScrollView taskScroll;
     private final Map<Long, TaskRow> taskRows = new HashMap<Long, TaskRow>();
@@ -260,14 +260,14 @@ public class MainActivity extends Activity {
     }
 
     private void chooseLocal() {
-        final String[] items = {"选择单个视频 / m3u8 文件", "选择缓存文件夹(视频片段分片)"};
-        new AlertDialog.Builder(this).setTitle("本地播放").setItems(items,
-                new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int which) {
+        final String[] items = {"视频 / m3u8 文件", "缓存文件夹"};
+        DialogSkin.choices(this,"本地播放","选择播放来源",items,
+                new String[]{"打开手机中的单个视频或播放列表","识别下载缓存和视频分片"},
+                new int[]{DialogSkin.PLAY,DialogSkin.FOLDER},new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d,int which) {
                         if (which == 0) pickLocalFile(); else pickLocalTree();
                     }
-                }).show();
+                });
     }
 
     private void pickLocalFile() {
@@ -559,15 +559,16 @@ public class MainActivity extends Activity {
 
     private void showSegmentChoice(final Uri treeUri, final List<LocalChild> items) {
         final String[] choices = {"自动合并后播放（推荐）", "按顺序逐个播放", "选择单个文件"};
-        new AlertDialog.Builder(this).setTitle("本地分片（" + items.size() + " 个）").setItems(choices,
-                new DialogInterface.OnClickListener() {
+        DialogSkin.choices(this,"本地分片","已识别 "+items.size()+" 个视频分片",choices,
+                new String[]{"合并后连续播放","按照文件顺序播放","从分片列表中选择"},
+                new int[]{DialogSkin.MERGE,DialogSkin.QUEUE,DialogSkin.FILE},new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
                         if (which == 0) mergeTs(treeUri, items);
                         else if (which == 1) launchLocalQueue(items);
                         else showLocalChoice(items, treeUri, false, "选择分片");
                     }
-                }).show();
+                });
     }
 
     private void showVideoChoice(final Uri treeUri, final List<LocalChild> items) {
@@ -575,7 +576,8 @@ public class MainActivity extends Activity {
         final String[] names = new String[n + 1];
         names[0] = "▶ 按顺序逐个播放全部（" + items.size() + "）";
         for (int i = 0; i < n; i++) names[i + 1] = items.get(i).name;
-        new AlertDialog.Builder(this).setTitle("选择播放方式").setItems(names,
+        int[] icons=new int[names.length];java.util.Arrays.fill(icons,DialogSkin.PLAY);icons[0]=DialogSkin.QUEUE;
+        DialogSkin.choices(this,"选择播放方式","共 "+items.size()+" 个本地视频",names,null,icons,
                 new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
@@ -585,7 +587,7 @@ public class MainActivity extends Activity {
                             launchLocal(f.uri, f.name, treeUri, isM3u8Name(f.name));
                         }
                     }
-                }).show();
+                });
     }
 
     private void launchLocalQueue(List<LocalChild> items) {
@@ -604,14 +606,14 @@ public class MainActivity extends Activity {
         int n = Math.min(items.size(), 80);
         final String[] names = new String[n];
         for (int i = 0; i < n; i++) names[i] = items.get(i).name;
-        new AlertDialog.Builder(this).setTitle(title).setItems(names,
+        DialogSkin.choices(this,title,"共 "+items.size()+" 个文件",names,null,null,
                 new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
                         LocalChild f = items.get(which);
                         launchLocal(f.uri, f.name, treeUri, isM3u8Name(f.name) ? true : hls);
                     }
-                }).show();
+                });
     }
 
     private String mergeKey(Uri treeUri, List<LocalChild> parts) {
@@ -1289,16 +1291,14 @@ public class MainActivity extends Activity {
             String s = cands.get(i);
             items[i] = s.length() > 110 ? s.substring(0, 110) + "…" : s;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("选择 m3u8 地址（" + cands.size() + " 个）")
-                .setItems(items, new DialogInterface.OnClickListener() {
+        int[] linkIcons=new int[items.length];java.util.Arrays.fill(linkIcons,DialogSkin.LINK);
+        DialogSkin.choices(this,"选择 m3u8 地址","解析到 "+cands.size()+" 个候选地址",items,null,linkIcons,
+                new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
                         applyM3u8(cands.get(which), "已选择第 " + (which + 1) + " 个地址");
                     }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                });
         statusView.setText("解析到 " + cands.size() + " 个候选地址，请选择");
         updateButtons();
     }
@@ -1435,6 +1435,7 @@ public class MainActivity extends Activity {
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(box);
+        dialog.setCanceledOnTouchOutside(true);
         Window win = dialog.getWindow();
         if (win != null) {
             win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -1715,24 +1716,11 @@ public class MainActivity extends Activity {
 
     private void showTaskList() {
         DownloadCenter.get().init(this);
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(round(C_CARD, 20, C_BORDER));
-        panel.setPadding(dp(14), dp(12), dp(14), dp(12));
-        panel.setElevation(dp(12));
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = tv("下载任务列表", 17, C_TEXT, true);
-        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button close = mkBtn("✕", C_BTN);
-        close.setTextSize(14);
-        close.setContentDescription("关闭弹窗");
-        close.setPadding(0, dp(4), 0, dp(4));
-        reduceTaskButtonSpacing(close);
-        header.addView(close, new LinearLayout.LayoutParams(dp(32), ViewGroup.LayoutParams.WRAP_CONTENT));
-        panel.addView(header);
+        final Dialog dialog=DialogSkin.create(this);
+        LinearLayout panel=DialogSkin.panel(this);
+        DialogSkin.Header header=DialogSkin.header(this,dialog,"下载任务","0 项任务");
+        taskCountView=header.subtitle;
+        panel.addView(header.row,new LinearLayout.LayoutParams(-1,-2));
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1748,39 +1736,35 @@ public class MainActivity extends Activity {
 
         taskListBox = box;
         taskScroll = scroll;
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(panel, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         taskDialog = dialog;
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override public void onDismiss(DialogInterface d) {
                 taskDialog = null;
                 taskListBox = null;
                 taskScroll = null;
+                taskCountView = null;
                 taskRows.clear();
                 if (taskNameTip != null) { taskNameTip.dismiss(); taskNameTip = null; }
             }
         });
-        close.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                dialog.dismiss();
-            }
-        });
-        dialog.show();
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.92f);
-            int height = Math.round(getResources().getDisplayMetrics().heightPixels * 0.5f);
-            w.setLayout(width, height);
-        }
+        int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.92f);
+        // Preserve the exact existing half-screen height, independently of task count.
+        int height = Math.round(getResources().getDisplayMetrics().heightPixels * 0.5f);
+        DialogSkin.show(this,dialog,panel,width,height);
         refreshTaskList();
     }
 
     private void refreshTaskList() {
         if (taskDialog == null || taskListBox == null || !taskDialog.isShowing()) return;
         List<DownloadCenter.TaskInfo> list = DownloadCenter.get().getTasks();
+        if(taskCountView!=null){
+            int running=0,completed=0;
+            for(DownloadCenter.TaskInfo task:list){
+                if(DownloadCenter.STATE_DOWNLOADING.equals(task.state)||DownloadCenter.STATE_QUEUED.equals(task.state))running++;
+                if(DownloadCenter.STATE_COMPLETED.equals(task.state))completed++;
+            }
+            taskCountView.setText(list.size()+" 项任务  ·  "+running+" 进行中  ·  "+completed+" 已完成");
+        }
         if (!list.isEmpty() && applyTaskProgressOnly(list)) return;
         taskListBox.removeAllViews();
         taskListBox.setGravity(list.isEmpty() ? Gravity.CENTER_VERTICAL : Gravity.TOP);
@@ -1797,7 +1781,7 @@ public class MainActivity extends Activity {
         for (final DownloadCenter.TaskInfo t : list) {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
-            item.setBackground(round(C_INPUT, 14, C_BORDER));
+            item.setBackground(DialogSkin.glass(this,false));
             item.setPadding(dp(12), dp(8), dp(12), dp(8));
             String title = taskTitle(t);
             final TextView nameView = tv(title, 14, C_TEXT, true);
@@ -1825,15 +1809,15 @@ public class MainActivity extends Activity {
             int pct = taskPercent(t);
             int infoColor = taskInfoColor(t);
             TextView infoView = tv(taskInfoText(t), 12, infoColor, false);
-            infoView.setPadding(0, dp(3), 0, dp(6));
+            infoView.setPadding(0, dp(4), 0, dp(7));
             item.addView(infoView);
             if (DownloadCenter.STATE_DOWNLOADING.equals(t.state) && pct > 0) {
                 ProgressBar pb = new ProgressBar(this, null,
                         android.R.attr.progressBarStyleHorizontal);
                 pb.setMax(100);
                 pb.setProgress(pct);
-                pb.setProgressTintList(ColorStateList.valueOf(C_ACCENT));
-                pb.setProgressBackgroundTintList(ColorStateList.valueOf(C_BORDER));
+                pb.setProgressTintList(ColorStateList.valueOf(UiTheme.CYAN));
+                pb.setProgressBackgroundTintList(ColorStateList.valueOf(0x5949668A));
                 LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(4));
                 plp.bottomMargin = dp(8);
@@ -1845,6 +1829,7 @@ public class MainActivity extends Activity {
             int actionIndex = 0;
             Button play = mkBtn("播放", C_ACCENT);
             styleTaskActionButton(play);
+            play.setBackground(DialogSkin.action(this,true,false));
             play.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     playTask(t);
@@ -1887,6 +1872,7 @@ public class MainActivity extends Activity {
             Button del = mkBtn("删除", C_BTN);
             styleTaskActionButton(del);
             del.setTextColor(C_DANGER);
+            del.setBackground(DialogSkin.action(this,false,true));
             del.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     confirmDeleteTask(t);
@@ -1999,6 +1985,7 @@ public class MainActivity extends Activity {
         b.setTextSize(12);
         b.setPadding(0, dp(4), 0, dp(4));
         b.setSingleLine(true);
+        b.setBackground(DialogSkin.action(this,false,false));
         reduceTaskButtonSpacing(b);
     }
 
@@ -2049,14 +2036,9 @@ public class MainActivity extends Activity {
     }
 
     private void showTaskConcurrencyDialog(final DownloadCenter.TaskInfo task) {
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(round(C_CARD, 18, C_BORDER));
-        panel.setPadding(dp(16), dp(12), dp(16), dp(12));
-        TextView title = tv("单任务并发", 16, C_TEXT, true);
-        panel.addView(title);
+        final Dialog dialog=DialogSkin.create(this);
+        LinearLayout panel=DialogSkin.panel(this);
+        DialogSkin.addTitle(this,dialog,panel,"单任务并发","当前 "+task.concurrency+" 路");
         TextView sub = tv("只影响当前任务；正在下载时会从已有缓存继续。", 12, C_SUB, false);
         sub.setLineSpacing(dp(3), 1.0f);
         sub.setPadding(0, dp(6), 0, dp(8));
@@ -2069,6 +2051,7 @@ public class MainActivity extends Activity {
                 boolean sel = value == task.concurrency;
                 Button b = mkBtn(String.valueOf(value), sel ? C_ACCENT : C_BTN);
                 b.setTextColor(sel ? Color.WHITE : C_TEXT);
+                b.setBackground(DialogSkin.action(this,sel,false));
                 b.setTextSize(13);
                 b.setPadding(0, dp(4), 0, dp(4));
                 b.setOnClickListener(new View.OnClickListener() {
@@ -2088,25 +2071,14 @@ public class MainActivity extends Activity {
             lineLp.bottomMargin = dp(6);
             panel.addView(line, lineLp);
         }
-        dialog.setContentView(panel);
-        dialog.show();
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.88f);
-            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        DialogSkin.show(this,dialog,panel,
+                (int)(getResources().getDisplayMetrics().widthPixels*.88f),ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
     private void confirmDeleteTask(final DownloadCenter.TaskInfo task) {
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(round(C_CARD, 18, C_BORDER));
-        panel.setPadding(dp(16), dp(12), dp(16), dp(12));
-        TextView title = tv("删除任务", 16, C_TEXT, true);
-        panel.addView(title);
+        final Dialog dialog=DialogSkin.create(this);
+        LinearLayout panel=DialogSkin.panel(this);
+        DialogSkin.addTitle(this,dialog,panel,"删除任务",null);
         TextView msg = tv("删除该下载任务及其未完成的分片缓存？\n已合并完成的视频文件不会删除。", 13, C_SUB, false);
         msg.setLineSpacing(dp(4), 1.0f);
         msg.setPadding(0, dp(6), 0, dp(10));
@@ -2116,6 +2088,7 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.END);
         Button cancel = mkBtn("取消", C_BTN);
         cancel.setTextSize(13);
+        cancel.setBackground(DialogSkin.action(this,false,false));
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); }
         });
@@ -2124,7 +2097,8 @@ public class MainActivity extends Activity {
         row.addView(cancel, clp);
         Button ok = mkBtn("删除", 0xFF9C3E59);
         ok.setTextSize(13);
-        ok.setTextColor(Color.WHITE);
+        ok.setTextColor(C_DANGER);
+        ok.setBackground(DialogSkin.action(this,false,true));
         ok.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
@@ -2134,14 +2108,8 @@ public class MainActivity extends Activity {
         });
         row.addView(ok, new LinearLayout.LayoutParams(dp(88), ViewGroup.LayoutParams.WRAP_CONTENT));
         panel.addView(row);
-        dialog.setContentView(panel);
-        dialog.show();
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.88f);
-            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        DialogSkin.show(this,dialog,panel,
+                (int)(getResources().getDisplayMetrics().widthPixels*.88f),ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
     private String formatSize(long size) {
@@ -2153,13 +2121,9 @@ public class MainActivity extends Activity {
 
     Dialog showUpdateDialog(String title, String versions, String message,
                             String later, String confirm, final Runnable action) {
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(round(C_CARD, 18, C_BORDER));
-        panel.setPadding(dp(16), dp(14), dp(16), dp(14));
-        panel.addView(tv(title, 16, C_TEXT, true));
+        final Dialog dialog=DialogSkin.create(this);
+        LinearLayout panel=DialogSkin.panel(this);
+        DialogSkin.addTitle(this,dialog,panel,title,null);
         if (versions != null) {
             TextView badge = tv(versions, 15, UiTheme.CYAN, true);
             badge.setPadding(0, dp(8), 0, 0);
@@ -2174,6 +2138,8 @@ public class MainActivity extends Activity {
         Button ok = mkBtn(confirm, C_ACCENT);
         cancel.setTextSize(13);
         ok.setTextSize(13);
+        cancel.setBackground(DialogSkin.action(this,false,false));
+        ok.setBackground(DialogSkin.action(this,true,false));
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); }
         });
@@ -2188,13 +2154,8 @@ public class MainActivity extends Activity {
         row.addView(cancel, left);
         row.addView(ok, new LinearLayout.LayoutParams(0, -2, 1));
         panel.addView(row);
-        dialog.setContentView(panel);
-        dialog.show();
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.setLayout(Math.min(dp(380), (int)(getResources().getDisplayMetrics().widthPixels * .88f)), -2);
-        }
+        DialogSkin.show(this,dialog,panel,
+                Math.min(dp(380),(int)(getResources().getDisplayMetrics().widthPixels*.88f)),ViewGroup.LayoutParams.WRAP_CONTENT);
         return dialog;
     }
 }

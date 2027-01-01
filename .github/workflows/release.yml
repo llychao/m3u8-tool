@@ -9,80 +9,222 @@ on:
         description: 'Existing version tag to release (for retry after setup)'
         required: true
         type: string
-
-env:
-  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  workflow_call:
+    inputs:
+      source_ref:
+        required: true
+        type: string
+      release_tag:
+        required: false
+        default: ''
+        type: string
+      version_code:
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      M3U8_KEYSTORE_BASE64:
+        required: true
 
 permissions:
   contents: write
 
+# Share the release lock across native tag, manual retry and new manual releases.
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: m3u8-release-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      BUILD_DIR: ${{ github.workspace }}
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
+
       - name: Install Android build tools
         run: |
           sdkmanager 'platforms;android-33' 'build-tools;34.0.0'
+          mkdir -p "$ANDROID_HOME/p33/android-13" "$ANDROID_HOME/bt/android-14/lib"
+          ln -sf "$ANDROID_HOME/build-tools/34.0.0/aapt" "$ANDROID_HOME/p33/aapt"
+          ln -sf "$ANDROID_HOME/platforms/android-33/android.jar" "$ANDROID_HOME/p33/android-13/android.jar"
+          ln -sf "$ANDROID_HOME/build-tools/34.0.0/lib/d8.jar" "$ANDROID_HOME/bt/android-14/lib/d8.jar"
           echo "$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_PATH"
-      - name: Check tag matches manifest and tests
+          echo "ANDROID_SDK=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+      - name: Plan a new version against the previous signed APK
+        if: ${{ inputs.source_ref != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+          REQUESTED_TAG: ${{ inputs.release_tag }}
+          REQUESTED_CODE: ${{ inputs.version_code }}
         shell: bash
         run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p test_manual_release.py
+          git fetch --prune --prune-tags --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          PREV="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          [[ "$PREV" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo 'No valid previous stable release'; exit 1; }
+          DIR="$RUNNER_TEMP/m3u8-previous"
+          mkdir -p "$DIR"
+          gh release download "$PREV" --repo "$GITHUB_REPOSITORY" --pattern "M3U8Tool-$PREV.apk" --dir "$DIR"
+          aapt dump badging "$DIR/M3U8Tool-$PREV.apk" > "$DIR/badging.txt"
+          apksigner verify --print-certs "$DIR/M3U8Tool-$PREV.apk" > "$DIR/certs.txt"
+          python3 scripts/manual_release.py prepare \
+            --repo "$GITHUB_WORKSPACE" --source-ref="$SOURCE_REF" \
+            --release-tag="$REQUESTED_TAG" --version-code="$REQUESTED_CODE" \
+            --previous-tag "$PREV" --previous-badging "$DIR/badging.txt" \
+            --plan "$RUNNER_TEMP/m3u8-plan.json" --build-dir "$RUNNER_TEMP/m3u8-source"
+
+      - name: Validate tag and source manifest
+        shell: bash
+        run: |
+          set -euo pipefail
           python3 - <<'PY'
-          import os, re, xml.etree.ElementTree as ET
-          root = ET.parse('AndroidManifest.xml').getroot()
+          import os, re, pathlib, xml.etree.ElementTree as ET
+          root = ET.parse(pathlib.Path(os.environ['BUILD_DIR'])/'AndroidManifest.xml').getroot()
           ns = '{http://schemas.android.com/apk/res/android}'
-          version, code = root.get(ns + 'versionName'), root.get(ns + 'versionCode')
-          assert os.environ['RELEASE_TAG'] == 'v' + version, 'Tag must match versionName'
-          assert "versionCode='" + code + "'" in open('test.sh').read(), 'Update test.sh version assertion'
-          assert re.fullmatch(r'\d+\.\d+(?:\.\d+)?', version), 'Invalid version'
+          version, code = root.get(ns+'versionName'), root.get(ns+'versionCode')
+          assert root.get('package') == 'com.dsh.m3u8tool'
+          assert os.environ['RELEASE_TAG'] == 'v'+version and re.fullmatch(r'\d+\.\d+(?:\.\d+)?',version)
+          assert 0 < int(code) <= 2100000000
           PY
-      - name: Restore fixed signing key
+
+      - name: Restore and verify the fixed signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.M3U8_KEYSTORE_BASE64 }}
+        shell: bash
         run: |
-          test -n "$KEYSTORE_BASE64" || { echo 'Add repository secret M3U8_KEYSTORE_BASE64 (see docs/releasing.md).'; exit 1; }
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > debug.keystore
-          chmod 600 debug.keystore
-      - name: Test, build and verify
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64" || { echo 'Missing M3U8_KEYSTORE_BASE64, refusing to change signing key'; exit 1; }
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$BUILD_DIR/debug.keystore"
+          keytool -list -keystore "$BUILD_DIR/debug.keystore" -storepass android -alias m3u8tool >/dev/null
+          expected=$(sed -n 's/.*SHA-256): //p' "$GITHUB_WORKSPACE/docs/signing-certificate.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          current="$(keytool -exportcert -keystore "$BUILD_DIR/debug.keystore" -storepass android -alias m3u8tool | sha256sum | awk '{print $1}')"
+          [[ "$expected" =~ ^[a-f0-9]{64}$ && "$expected" == "$current" ]] || { echo 'Fixed certificate changed; refusing to build'; exit 1; }
+          if [ -f "$RUNNER_TEMP/m3u8-plan.json" ]; then
+            prev="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest: /{print $NF}' "$RUNNER_TEMP/m3u8-previous/certs.txt")"
+            [[ "$prev" =~ ^[a-fA-F0-9]{64}$ && "${prev,,}" == "$current" ]] || { echo 'Previous APK uses a different signing certificate'; exit 1; }
+          fi
+          echo "EXPECTED_CERT=$expected" >> "$GITHUB_ENV"
+          echo "M3U8_KEYSTORE=$BUILD_DIR/debug.keystore" >> "$GITHUB_ENV"
+
+      - name: Test, build and verify signed APK
+        shell: bash
         run: |
+          set -euo pipefail
+          cd "$BUILD_DIR"
           bash test.sh
-          expected=$(sed -n 's/.*SHA-256): //p' docs/signing-certificate.txt | tr -d ':' | tr '[:upper:]' '[:lower:]')
-          actual=$(apksigner verify --print-certs 'M3U8小工具.apk' | sed -n 's/Signer #1 certificate SHA-256 digest: //p')
-          test -n "$expected" && test "$actual" = "$expected" || { echo 'Signing certificate changed. Refusing to publish.'; exit 1; }
+          apksigner verify --print-certs 'M3U8小工具.apk' > "$RUNNER_TEMP/m3u8-new-certs.txt"
+          actual="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest: /{print $NF}' "$RUNNER_TEMP/m3u8-new-certs.txt")"
+          [[ "$actual" =~ ^[a-fA-F0-9]{64}$ && "${actual,,}" == "$EXPECTED_CERT" ]] || { echo 'APK signing certificate changed; refusing to publish'; exit 1; }
+          aapt dump badging 'M3U8小工具.apk' > "$RUNNER_TEMP/m3u8-badging.txt"
+          python3 - <<'PY'
+          import os,re,xml.etree.ElementTree as ET
+          x=ET.parse('AndroidManifest.xml').getroot()
+          n='{http://schemas.android.com/apk/res/android}'
+          line=open(os.environ['RUNNER_TEMP']+'/m3u8-badging.txt').readline()
+          m=re.match(r"package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'",line)
+          assert m and m[1]=='com.dsh.m3u8tool' and m[2]==x.get(n+'versionCode') and m[3]==x.get(n+'versionName')
+          PY
+          if [ -f "$RUNNER_TEMP/m3u8-plan.json" ]; then
+            python3 "$GITHUB_WORKSPACE/scripts/manual_release.py" verify-apk \
+              --plan "$RUNNER_TEMP/m3u8-plan.json" --badging "$RUNNER_TEMP/m3u8-badging.txt"
+          fi
+
       - name: Prepare release assets
+        shell: bash
         run: |
-          cp 'M3U8小工具.apk' "M3U8Tool-${RELEASE_TAG}.apk"
-          sha256sum "M3U8Tool-${RELEASE_TAG}.apk" > SHA256SUMS
-          apksigner verify --print-certs "M3U8Tool-${RELEASE_TAG}.apk" > signing-certificate.txt
+          set -euo pipefail
+          DIR="$RUNNER_TEMP/m3u8-assets"
+          mkdir -p "$DIR"
+          cp "$BUILD_DIR/M3U8小工具.apk" "$DIR/M3U8Tool-${RELEASE_TAG}.apk"
+          (cd "$DIR"; sha256sum "M3U8Tool-${RELEASE_TAG}.apk" > SHA256SUMS)
+          cp "$RUNNER_TEMP/m3u8-new-certs.txt" "$RUNNER_TEMP/signing-certificate.txt"
+
       - name: Keep mapping and signing certificate
         uses: actions/upload-artifact@v4
         with:
           name: build-${{ env.RELEASE_TAG }}
           path: |
-            build/mapping.txt
-            signing-certificate.txt
+            ${{ env.BUILD_DIR }}/build/mapping.txt
+            ${{ runner.temp }}/signing-certificate.txt
           retention-days: 90
-      - name: Publish GitHub Release
+
+      - name: Upload dry-run APK without publishing
+        if: ${{ inputs.source_ref != '' && inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: M3U8Tool-${{ env.RELEASE_TAG }}-dry-run
+          path: ${{ runner.temp }}/m3u8-assets/*
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Tag the verified detached source (no branch changes)
+        if: ${{ inputs.source_ref != '' && !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          gh release create "$RELEASE_TAG" "M3U8Tool-${RELEASE_TAG}.apk" SHA256SUMS \
-            --verify-tag --title "M3U8小工具 ${RELEASE_TAG}" --generate-notes
+          set -euo pipefail
+          git fetch --prune --prune-tags --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          LATEST="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          python3 scripts/manual_release.py verify-unchanged --repo "$GITHUB_WORKSPACE" --plan "$RUNNER_TEMP/m3u8-plan.json" --latest-tag "$LATEST"
+          cd "$BUILD_DIR"
+          git add -- AndroidManifest.xml test.sh
+          git diff --quiet -- || { echo 'Unexpected tracked source changes'; exit 1; }
+          while IFS= read -r path; do
+            [[ -z "$path" || "$path" == AndroidManifest.xml || "$path" == test.sh ]] || { echo "Unexpected staged file: $path"; exit 1; }
+          done < <(git diff --cached --name-only)
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "release: $RELEASE_TAG"
+          fi
+          git tag "$RELEASE_TAG"
+          git push --porcelain origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG" | tee "$RUNNER_TEMP/m3u8-tag-push.txt"
+          grep -Fq '[new tag]' "$RUNNER_TEMP/m3u8-tag-push.txt" || { echo 'Tag already existed; refusing to overwrite'; exit 1; }
+          [[ "$(git rev-parse HEAD)" == "$(git ls-remote --refs origin "refs/tags/$RELEASE_TAG" | cut -f1)" ]]
+
+      - name: Publish verified Release and APK
+        if: ${{ inputs.source_ref == '' || !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="$RUNNER_TEMP/m3u8-assets"
+          # Draft first; never overwrite a release or publish incomplete assets.
+          gh release create "$RELEASE_TAG" "$DIR/M3U8Tool-$RELEASE_TAG.apk" "$DIR/SHA256SUMS" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "M3U8小工具 $RELEASE_TAG" --generate-notes
+          CHECK="$RUNNER_TEMP/m3u8-check"
+          mkdir -p "$CHECK"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "M3U8Tool-$RELEASE_TAG.apk" --pattern SHA256SUMS --dir "$CHECK"
+          cmp "$DIR/M3U8Tool-$RELEASE_TAG.apk" "$CHECK/M3U8Tool-$RELEASE_TAG.apk"
+          cmp "$DIR/SHA256SUMS" "$CHECK/SHA256SUMS"
+          (cd "$CHECK"; sha256sum -c SHA256SUMS)
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,url
+
       - name: Remove signing key
         if: always()
-        run: rm -f debug.keystore
+        run: rm -f -- "$BUILD_DIR/debug.keystore"

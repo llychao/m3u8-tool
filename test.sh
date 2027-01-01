@@ -90,6 +90,11 @@ grep -q 'PrefetchPlanner' src/com/dsh/m3u8tool/PlaybackProxy.java
 grep -q 'applyDownloadState' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'versionView' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'showTaskList' src/com/dsh/m3u8tool/MainActivity.java
+grep -q 'heightPixels \* 0.5f' src/com/dsh/m3u8tool/MainActivity.java
+grep -q 'DialogSkin.show(this,dialog,panel,width,height)' src/com/dsh/m3u8tool/MainActivity.java
+grep -q 'DialogSkin.choices(this,"本地播放"' src/com/dsh/m3u8tool/MainActivity.java
+grep -q 'panel.setBackgroundColor(Color.TRANSPARENT)' src/com/dsh/m3u8tool/DialogSkin.java
+grep -q 'overlay.setOnClickListener(v->d.dismiss())' src/com/dsh/m3u8tool/DialogSkin.java
 grep -q 'class LocalHlsProxy' src/com/dsh/m3u8tool/LocalHlsProxy.java
 grep -q 'localPlaylist' src/com/dsh/m3u8tool/PlayerActivity.java
 grep -q 'ACTION_OPEN_DOCUMENT_TREE' src/com/dsh/m3u8tool/MainActivity.java

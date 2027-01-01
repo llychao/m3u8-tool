@@ -1,0 +1,39 @@
+name: Manual Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: '源码分支或 tag（main / refs/heads/feature / refs/tags/v2.43）'
+        required: true
+        default: main
+        type: string
+      release_tag:
+        description: '新版本（例如 v2.44），留空自动递增'
+        required: false
+        default: ''
+        type: string
+      version_code:
+        description: 'versionCode（留空自动递增）'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: '仅验证构建并上传 Actions artifact，不创建 tag 或 Release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: ./.github/workflows/release.yml
+    with:
+      source_ref: ${{ inputs.source_ref || 'main' }}
+      release_tag: ${{ inputs.release_tag }}
+      version_code: ${{ inputs.version_code }}
+      dry_run: ${{ inputs.dry_run }}
+    secrets:
+      M3U8_KEYSTORE_BASE64: ${{ secrets.M3U8_KEYSTORE_BASE64 }}

@@ -29,3 +29,14 @@ bash test.sh
 ```
 
 标准 SDK 布局与原有 on-device SDK 布局均支持，也可设置 `ANDROID_JAR` / `R8_JAR`。密钥路径可用 `M3U8_KEYSTORE` 指定。
+
+## 手动从 main / 其他分支 / 历史 tag 发布新版本
+
+在 [Actions → Manual Release APK](https://github.com/llychao/m3u8-tool/actions/workflows/manual-release.yml) 点击 Run workflow：
+
+- `source_ref`：默认 `main`，也可填写 `refs/heads/feature`、`refs/tags/v2.43` 或无歧义的短名称。
+- `release_tag`：留空自动选择下一版本（例如 v2.43 → v2.44）；可手填更高的新版本。
+- `version_code`：留空取历史版本、源码及上一正式 APK 的兼容上限后递增；不能低于现有版本。
+- `dry_run`：勾选只构建、检查签名并上传 Actions artifact，不创建 tag 或 Release。
+
+工作流验证固定签名证书、上一 APK 包名/签名及版本号，在独立工作区编译，并仅为新版本提交版本元数据（Manifest 和旧的测试版本断言）；推送新 tag，不修改 main 或其他源码分支。先上传草稿 Release 并重新下载校验 APK 与 SHA256，再发布。已存在的 tag 不会被移动。如创建 tag 后发布失败，可检查草稿并使用原有 tag 重试流程，勿强制覆盖已有版本。v2.38 及以前与 v2.39+ 签名不兼容，手动新版本沿用 v2.39+ 当前固定签名。
