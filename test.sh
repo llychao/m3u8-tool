@@ -94,7 +94,12 @@ grep -q 'heightPixels \* 0.5f' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'DialogSkin.show(this,dialog,panel,width,height)' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'DialogSkin.choices(this,"本地播放"' src/com/dsh/m3u8tool/MainActivity.java
 grep -q 'panel.setBackgroundColor(Color.TRANSPARENT)' src/com/dsh/m3u8tool/DialogSkin.java
-grep -q 'overlay.setOnClickListener(v->d.dismiss())' src/com/dsh/m3u8tool/DialogSkin.java
+grep -q 'overlay.setOnClickListener(new View.OnClickListener()' src/com/dsh/m3u8tool/DialogSkin.java
+# The custom Android bootclasspath lacks LambdaMetafactory.metafactory.
+# Do not introduce Java lambda expressions or method references into native UI.
+if grep -Eq -- 'setOnClickListener\([^)]*->|::' src/com/dsh/m3u8tool/DialogSkin.java; then
+    echo "DialogSkin must use explicit listeners for Android javac bootclasspath"; exit 1
+fi
 grep -q 'class LocalHlsProxy' src/com/dsh/m3u8tool/LocalHlsProxy.java
 grep -q 'localPlaylist' src/com/dsh/m3u8tool/PlayerActivity.java
 grep -q 'ACTION_OPEN_DOCUMENT_TREE' src/com/dsh/m3u8tool/MainActivity.java

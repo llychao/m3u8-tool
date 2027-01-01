@@ -52,7 +52,9 @@ final class DialogSkin {
     /** Keep the caller's exact panel bounds; taps outside dismiss, inside gestures do not. */
     static void show(Activity a,final Dialog d,View panel,int width,int height){
         FrameLayout overlay=new FrameLayout(a);
-        overlay.setOnClickListener(v->d.dismiss());
+        overlay.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { d.dismiss(); }
+        });
         panel.setBackgroundColor(Color.TRANSPARENT);
         panel.setClickable(true);
         overlay.addView(panel,new FrameLayout.LayoutParams(width,height,Gravity.CENTER));
@@ -104,7 +106,9 @@ final class DialogSkin {
         close.setPadding(dp(a,10),dp(a,7),dp(a,10),dp(a,7));
         close.setMinHeight(dp(a,32));
         close.setContentDescription("关闭弹窗");
-        close.setOnClickListener(v->dialog.dismiss());
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);cp.leftMargin=dp(a,8);
         row.addView(close,cp);
         return new Header(row,sub);
@@ -135,7 +139,9 @@ final class DialogSkin {
             int icon=icons!=null&&i<icons.length?icons[i]:FILE;
             String detail=descriptions!=null&&i<descriptions.length?descriptions[i]:"";
             View row=choiceRow(a,names[i],detail,icon,i==0&&descriptions!=null);
-            row.setOnClickListener(v->{d.dismiss();selected.onClick(d,choice);});
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { d.dismiss();selected.onClick(d,choice); }
+            });
             row.setFocusable(true);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
             if(i>0)lp.topMargin=dp(a,7);list.addView(row,lp);
